@@ -10,7 +10,7 @@ const glyph = (t, c) => `<svg class="pc ${c}" viewBox="0 0 45 45"><use href="#p$
 const S = {
   me: null, session: null, ws: null, game: null, chess: new Chess(), sel: null, legal: [], drag: null,
   flip: false, tab: 'play', queue: null, incoming: [], outgoing: null, online: null,
-  lb: null, hist: null, histWho: null, pendingMove: false, retry: 0, sound: true, drawIn: false, drawOut: false, connected: false,
+  lb: null, hist: null, games: null, chatP: [], chatS: [], draft: { p: '', s: '' }, histWho: null, pendingMove: false, retry: 0, sound: true, drawIn: false, drawOut: false, connected: false,
 };
 try { S.sound = localStorage.getItem('sc_sound') !== '0'; } catch (e) { /* ok */ }
 
@@ -141,12 +141,14 @@ function connect() {
   ws.onclose = () => {
     if (S.ws !== ws) return;
     S.connected = false; S.queue = null; setStatus(false, 'Reconnexion…');
+    if (S.game && S.game.spec) { S.game = null; S.chess = new Chess(); renderBoard(); renderBars(); }
     S.retry++; setTimeout(() => { if (S.session && S.ws === ws) connect(); }, Math.min(1000 * S.retry, 5000));
     renderSide();
   };
   ws.onerror = () => { /* onclose gère la suite */ };
 }
 setInterval(() => send({ t: 'ping' }), 20000);
+setInterval(() => { if (S.connected && S.tab === 'watch' && !(S.game && !S.game.over)) send({ t: 'games_list' }); }, 6000);
 
 function handle(m) {
   switch (m.t) {
@@ -157,6 +159,12 @@ function handle(m) {
     case 'online': S.online = m; if (!S.game || S.game.over) renderSide(); break;
     case 'queue': S.queue = m.state === 'searching' ? m : null; renderSide(); break;
     case 'game': startGame(m); break;
+    case 'chat': onChat(m); break;
+    case 'games': S.games = m.rows; if (S.tab === 'watch' && !(S.game && !S.game.over)) renderSide(); break;
+    case 'spec_start': startSpec(m); break;
+    case 'spec_move': onMove(m); break;
+    case 'spec_over': onOver(m); break;
+    case 'spec_count': if (S.game && S.game.spec && S.game.id === m.id) { S.game.specs = m.n; renderSide(); } break;
     case 'move': onMove(m); break;
     case 'illegal': if (S.game) { S.chess.load(m.fen); S.pendingMove = false; S.sel = null; S.legal = []; renderBoard(); } toast(m.error); break;
     case 'over': onOver(m); break;
@@ -180,11 +188,28 @@ function startGame(m) {
   S.game = { ...m, over: null, sans: m.moves || [], clocksAt: Date.now() };
   S.flip = m.color === 'b'; S.sel = null; S.legal = []; S.queue = null; S.outgoing = null; S.incoming = []; S.pendingMove = false;
   S.drawIn = !!m.drawOffer && m.drawOffer !== m.color; S.drawOut = !!m.drawOffer && m.drawOffer === m.color;
+  S.chatP = m.chat || []; S.chatS = [];
   $('overlay').innerHTML = ''; renderBanner(); renderAll(); sMove();
+}
+function startSpec(m) {
+  S.chess.load(m.fen);
+  S.game = { ...m, color: 'w', spec: true, over: null, sans: m.moves || [], clocksAt: Date.now() };
+  S.chatP = m.chat || []; S.chatS = m.chatS || [];
+  S.flip = false; S.sel = null; S.legal = []; S.queue = null; S.pendingMove = false; S.drawIn = S.drawOut = false;
+  $('overlay').innerHTML = ''; renderAll();
+}
+function leaveSpec() {
+  send({ t: 'unspectate' }); S.game = null; S.chess = new Chess(); S.chatS = []; S.chatP = []; S.flip = false; $('overlay').innerHTML = ''; renderAll();
+}
+function onChat(m) {
+  const g = S.game; if (!g || g.id !== m.id) return;
+  const list = m.scope === 'p' ? S.chatP : S.chatS; list.push(m); if (list.length > 100) list.shift();
+  fillChat(m.scope);
+  if (S.me && m.from !== S.me.pseudo) beep(700, 0.04, 0.05);
 }
 function onMove(m) {
   const g = S.game; if (!g || g.id !== m.id) return;
-  const mine = (m.plies % 2 === 1 ? 'w' : 'b') === g.color;
+  const mine = !g.spec && (m.plies % 2 === 1 ? 'w' : 'b') === g.color;
   const same = S.chess.fen() === m.fen;
   if (!same) { S.chess.load(m.fen); if (!mine) S.anim = mkAnim(m.from, m.to); }
   g.sans = (g.sans || []).slice(0, m.plies - 1).concat([m.san]);
@@ -197,6 +222,14 @@ function onMove(m) {
 }
 function onOver(m) {
   const g = S.game; if (!g || g.id !== m.id) return;
+  if (g.spec) {
+    g.over = m; if (m.fen && S.chess.fen() !== m.fen) S.chess.load(m.fen);
+    const who = m.aborted ? 'Partie annulée' : m.result === '1/2-1/2' ? 'Match nul' : m.result === '1-0' ? 'Victoire des Blancs' : 'Victoire des Noirs';
+    renderAll(); sEnd(true);
+    $('overlay').innerHTML = `<div class="modal"><div class="box"><h2>${who}</h2><div class="muted">${esc(m.reason || '')}</div><div class="row" style="margin-top:20px;justify-content:center"><button class="btn primary" id="specBack">Retour</button></div></div></div>`;
+    $('specBack').onclick = () => { $('overlay').innerHTML = ''; leaveSpec(); };
+    return;
+  }
   g.over = m; S.drawIn = S.drawOut = false; S.sel = null; S.legal = [];
   if (m.fen && S.chess.fen() !== m.fen) S.chess.load(m.fen);
   if (!m.aborted && typeof m.elo === 'number' && S.me) { S.me.elo = m.elo; renderChip(); send({ t: 'me' }); }
@@ -262,7 +295,8 @@ function flyPiece(from, to) {
 function updateHint() {
   const g = S.game;
   const h = $('hint');
-  if (!g) h.textContent = 'Lance une partie pour jouer.';
+  if (!g) h.textContent = 'Lance une partie pour jouer, ou regarde une partie en direct.';
+  else if (g.spec) h.textContent = g.over ? 'Partie terminée.' : 'Tu regardes la partie en direct.';
   else if (g.over) h.textContent = 'Partie terminée.';
   else if (g.plies < 2) h.textContent = (S.chess.turn() === g.color ? 'À toi de jouer ! ' : 'Ton adversaire doit jouer. ') + 'Premier coup à jouer dans les 30 s, sinon la partie est annulée.';
   else h.textContent = S.chess.turn() === g.color ? 'À toi de jouer.' : 'Ton adversaire réfléchit…';
@@ -270,7 +304,7 @@ function updateHint() {
 $('board').addEventListener('pointerdown', (e) => {
   const el = e.target.closest('.sq'); if (!el) return;
   const sq = el.dataset.sq; const g = S.game;
-  if (!g || g.over || S.pendingMove) return;
+  if (!g || g.over || g.spec || S.pendingMove) return;
   if (S.sel && S.legal.some((m) => m.to === sq)) { tryMove(S.sel, sq, true); return; }
   const p = S.chess.get(sq);
   if (p && p.color === g.color && S.chess.turn() === g.color) {
@@ -346,15 +380,17 @@ function barHtml(pseudo, elo, color, clockId, cap) {
   if (color && cap) { const opp = color === 'w' ? 'b' : 'w'; caps = `<div class="caps"><span class="cg" title="Pièces prises par ${esc(pseudo)}"><em>Pris</em>${capList(cap[opp], opp)}</span><span class="cg" title="Pièces perdues par ${esc(pseudo)}"><em>Perdu</em>${capList(cap[color], color)}</span></div>`; }
   return `${avatarHtml(pseudo)}<div class="pinfo"><div><span class="name">${esc(pseudo)}</span> <span class="pelo">${elo != null ? elo + ' Elo' : ''} ${color ? '· ' + (color === 'w' ? 'Blancs' : 'Noirs') : ''}</span></div>${caps}</div><div class="clock" id="${clockId}">10:00</div>`;
 }
+const viewOf = (g) => (g.spec ? (S.flip ? 'b' : 'w') : g.color);
 function renderBars() {
   const g = S.game; const top = $('topBar'), bot = $('botBar');
   if (!g) {
     top.innerHTML = barHtml('Adversaire', null, null, 'clkTop'); bot.innerHTML = barHtml(S.me ? S.me.pseudo : '—', S.me ? S.me.elo : null, null, 'clkBot'); hydrateAvatars(); return;
   }
-  const opp = g.color === 'w' ? g.black : g.white, me = g.color === 'w' ? g.white : g.black;
+  const vc = viewOf(g);
+  const opp = vc === 'w' ? g.black : g.white, me = vc === 'w' ? g.white : g.black;
   const cap = captures();
-  top.innerHTML = barHtml(opp.pseudo, opp.elo, g.color === 'w' ? 'b' : 'w', 'clkTop', cap);
-  bot.innerHTML = barHtml(me.pseudo, me.elo, g.color, 'clkBot', cap);
+  top.innerHTML = barHtml(opp.pseudo, opp.elo, vc === 'w' ? 'b' : 'w', 'clkTop', cap);
+  bot.innerHTML = barHtml(me.pseudo, me.elo, vc, 'clkBot', cap);
   hydrateAvatars(); tickClocks();
 }
 function tickClocks() {
@@ -363,9 +399,9 @@ function tickClocks() {
   const turn = S.chess.turn();
   const run = !g.over && (g.plies || 0) >= 2;
   if (run) c[turn] = Math.max(0, c[turn] - (now - g.clocksAt));
-  const oppC = g.color === 'w' ? 'b' : 'w';
+  const vc = viewOf(g); const oppC = vc === 'w' ? 'b' : 'w';
   const set = (id, col) => { const el = $(id); if (!el) return; el.textContent = fmt(c[col]); el.classList.toggle('run', run && turn === col); el.classList.toggle('low', run && turn === col && c[col] < 20000); };
-  set('clkTop', oppC); set('clkBot', g.color);
+  set('clkTop', oppC); set('clkBot', vc);
 }
 setInterval(tickClocks, 100);
 
@@ -378,9 +414,54 @@ function renderChip() {
   hydrateAvatars();
 }
 function renderSide() {
+  const ae = document.activeElement; const fs = ae && ae.classList && ae.classList.contains('cin') ? ae.id.slice(4) : null;
+  if (fs) S.draft[fs] = ae.value;
+  renderSide0();
+  wireChat();
+  if (fs && $('cin-' + fs)) { const i = $('cin-' + fs); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+}
+// ------------------------------------------------------------ discussions
+const chatBox = (scope, title, canWrite) => `<div class="card chat"><h3>${title}</h3><div class="clog" id="clog-${scope}"></div>${canWrite ? `<div class="row" style="margin-top:8px"><input class="inp cin" id="cin-${scope}" maxlength="200" placeholder="Écris un message…" autocomplete="off"><button class="btn sm primary" id="cgo-${scope}" style="padding:8px 12px">Envoyer</button></div>` : '<div class="muted small" style="margin-top:6px">Lecture seule : tu ne peux pas écrire ici.</div>'}</div>`;
+function fillChat(scope) {
+  const el = $('clog-' + scope); if (!el) return;
+  const list = scope === 'p' ? S.chatP : S.chatS;
+  el.innerHTML = list.length ? list.map((c) => `<div class="cm ${S.me && c.from === S.me.pseudo ? 'me' : ''}"><b>${esc(c.from)}</b> ${esc(c.text)}</div>`).join('') : '<div class="muted small">Aucun message pour le moment.</div>';
+  el.scrollTop = el.scrollHeight;
+}
+function sendChat(scope) {
+  const i = $('cin-' + scope); if (!i) return;
+  const t = i.value.trim(); if (!t) return;
+  send({ t: scope === 'p' ? 'chat' : 'spec_chat', text: t }); i.value = ''; S.draft[scope] = '';
+}
+function wireChat() {
+  for (const scope of ['p', 's']) {
+    fillChat(scope);
+    const i = $('cin-' + scope); if (!i) continue;
+    i.value = S.draft[scope] || '';
+    i.oninput = () => { S.draft[scope] = i.value; };
+    i.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); sendChat(scope); } };
+    $('cgo-' + scope).onclick = () => { sendChat(scope); i.focus(); };
+  }
+}
+function renderSpecPanel(side) {
+  const g = S.game; const sans = g.sans || [];
+  let rows = '';
+  for (let i = 0; i < sans.length; i += 2) rows += `<span class="no">${i / 2 + 1}.</span><span class="m ${i === sans.length - 1 ? 'cur' : ''}">${esc(sans[i])}</span><span class="m ${i + 1 === sans.length - 1 ? 'cur' : ''}">${sans[i + 1] ? esc(sans[i + 1]) : ''}</span>`;
+  side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">👁 Tu regardes · ${g.specs || 1} spectateur${(g.specs || 1) > 1 ? 's' : ''}</button></div><div class="pane">
+    <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)} <span class="muted small">${g.white.elo}</span></b><span class="muted small">contre</span><b>${esc(g.black.pseudo)} <span class="muted small">${g.black.elo}</span></b></div></div>
+    <div class="card" style="max-height:140px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
+    <div class="row" style="margin-bottom:14px"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn danger" id="specLeave">Quitter</button></div>
+    ${chatBox('p', 'Discussion des joueurs', false)}
+    ${chatBox('s', 'Discussion des spectateurs', true)}</div>`;
+  const mc = $('movesCard'); if (mc) mc.scrollTop = mc.scrollHeight;
+  $('flipBtn').onclick = () => { S.flip = !S.flip; renderBoard(); renderBars(); };
+  $('specLeave').onclick = leaveSpec;
+}
+function renderSide0() {
   const side = $('side'); const g = S.game;
+  if (g && g.spec && !g.over) { renderSpecPanel(side); return; }
   if (g && !g.over) { renderGamePanel(side); return; }
-  const tabs = [['play', 'Jouer'], ['friend', 'Amis'], ['hist', 'Historique'], ['rank', 'Classement']];
+  const tabs = [['play', 'Jouer'], ['watch', 'Regarder'], ['friend', 'Amis'], ['hist', 'Historique'], ['rank', 'Classement']];
   let body = '';
   if (S.tab === 'play') {
     const me = S.me || { elo: 1000, games: 0, wins: 0, losses: 0, draws: 0, rank: '-' };
@@ -390,6 +471,10 @@ function renderSide() {
         ? `<div class="spin"></div><div style="text-align:center">Recherche d'un adversaire…<div class="muted small">Écart Elo accepté : ±${S.queue.range} · ${S.queue.waited}s</div></div><button class="btn danger" style="width:100%;margin-top:14px" id="qLeave">Annuler</button>`
         : `<div class="muted small" style="margin-bottom:12px">Tu es associé à un joueur de ton niveau. Cadence 10+0, classée.</div><button class="btn primary" style="width:100%" id="qJoin" ${S.connected ? '' : 'disabled'}>Trouver une partie</button>`}</div>
       <div class="muted small" style="text-align:center">${S.online ? `${S.online.n} joueur${S.online.n > 1 ? 's' : ''} en ligne · ${S.online.games} partie${S.online.games > 1 ? 's' : ''} en cours` : ''}</div>`;
+  } else if (S.tab === 'watch') {
+    body = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Parties en direct</b><button class="btn sm" id="gRefresh">↻ Actualiser</button></div>` +
+      (S.games === null ? '<div class="spin"></div>' : S.games.length === 0 ? '<div class="muted">Aucune partie en cours pour le moment.</div>' :
+        S.games.map((r) => `<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><div><div><b>${esc(r.white.pseudo)}</b> <span class="muted small">${r.white.elo}</span></div><div><b>${esc(r.black.pseudo)}</b> <span class="muted small">${r.black.elo}</span></div></div><div style="text-align:right"><div class="muted small">${Math.ceil(r.plies / 2)} coups · 👁 ${r.specs}</div><button class="btn sm primary" style="padding:5px 12px;margin-top:6px" data-spec="${r.id}" ${S.connected ? '' : 'disabled'}>Regarder</button></div></div></div>`).join(''));
   } else if (S.tab === 'friend') {
     body = `<div class="card"><h3>Défier un ami</h3><div class="row"><input class="inp" id="fPseudo" placeholder="Pseudo de ton ami" maxlength="16"><button class="btn primary" style="padding:10px 16px" id="fGo" ${S.connected ? '' : 'disabled'}>Défier</button></div>
       <div class="muted small" style="margin-top:10px">Ton ami doit avoir la page d'échecs ouverte (via le launcher). La partie est classée, 10 min.</div>
@@ -407,7 +492,9 @@ function renderSide() {
   const keep = S.tab === 'friend' && document.activeElement && document.activeElement.id === 'fPseudo' ? document.activeElement.value : null;
   side.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div class="pane">${body}</div>`;
   if (keep !== null) { const i = $('fPseudo'); i.value = keep; i.focus(); }
-  side.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; if (S.tab === 'rank') send({ t: 'leaderboard' }); if (S.tab === 'hist') { S.hist = null; S.histWho = null; send({ t: 'history' }); } if (S.tab === 'play') send({ t: 'me' }); renderSide(); });
+  side.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; if (S.tab === 'rank') send({ t: 'leaderboard' }); if (S.tab === 'hist') { S.hist = null; S.histWho = null; send({ t: 'history' }); } if (S.tab === 'play') send({ t: 'me' }); if (S.tab === 'watch') { S.games = null; send({ t: 'games_list' }); } renderSide(); });
+  if ($('gRefresh')) $('gRefresh').onclick = () => send({ t: 'games_list' });
+  side.querySelectorAll('[data-spec]').forEach((b) => b.onclick = () => send({ t: 'spectate', id: Number(b.dataset.spec) }));
   const q = (id) => $(id);
   if (q('qJoin')) q('qJoin').onclick = () => { send({ t: 'queue_join' }); beep(500, 0.06); };
   if (q('qLeave')) q('qLeave').onclick = () => send({ t: 'queue_leave' });
@@ -426,8 +513,9 @@ function renderGamePanel(side) {
   side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">Partie en cours</button></div><div class="pane">
     <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)}</b><span class="muted small">contre</span><b>${esc(g.black.pseudo)}</b></div><div class="muted small" style="text-align:center;margin-top:4px">Partie rapide 10+0 · classée</div></div>
     ${S.drawIn ? `<div class="card" style="border-color:var(--warn)"><div style="margin-bottom:10px">Ton adversaire propose la nulle.</div><div class="row"><button class="btn sm primary" id="drAcc">Accepter</button><button class="btn sm" id="drDec">Refuser</button></div></div>` : ''}
-    <div class="card" style="max-height:290px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
-    <div class="row" style="flex-wrap:wrap"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="drawBtn" ${(g.plies < 2 || S.drawOut) ? 'disabled style="opacity:.5"' : ''}>${S.drawOut ? 'Nulle proposée…' : '½ Proposer nulle'}</button><button class="btn danger" id="resBtn">${g.plies < 2 ? 'Annuler la partie' : 'Abandonner'}</button></div></div>`;
+    <div class="card" style="max-height:150px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
+    <div class="row" style="flex-wrap:wrap"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="drawBtn" ${(g.plies < 2 || S.drawOut) ? 'disabled style="opacity:.5"' : ''}>${S.drawOut ? 'Nulle proposée…' : '½ Proposer nulle'}</button><button class="btn danger" id="resBtn">${g.plies < 2 ? 'Annuler la partie' : 'Abandonner'}</button></div>
+    <div style="margin-top:14px">${chatBox('p', 'Discussion avec ton adversaire', true)}</div></div>`;
   const mc = $('movesCard'); if (mc) mc.scrollTop = mc.scrollHeight;
   $('flipBtn').onclick = () => { S.flip = !S.flip; renderBoard(); renderBars(); };
   $('drawBtn').onclick = () => send({ t: 'draw_offer' });
