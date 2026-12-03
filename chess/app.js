@@ -9,7 +9,7 @@ const glyph = (t, c) => `<svg class="pc ${c}" viewBox="0 0 45 45"><use href="#p$
 
 // ------------------------------------------------------------ état
 const MODES = { bullet: { ic: '🚀', n: 'Bullet', t: '1 min', c: '1+0' }, blitz: { ic: '⚡', n: 'Blitz', t: '3 min', c: '3+0' }, rapid: { ic: '⏱', n: 'Rapide', t: '10 min', c: '10+0' }, random: { ic: '🎲', n: 'Aléatoire', t: '10 min', c: '10+0' } };
-const modeName = (k) => { const x = MODES[k] || MODES.rapid; return `${x.ic} ${x.n} · ${x.t}`; };
+const modeName = (k) => { if (k === 'bot') return '🤖 Contre l\'ordinateur'; const x = MODES[k] || MODES.rapid; return `${x.ic} ${x.n} · ${x.t}`; };
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 const getMode = () => { try { const v = localStorage.getItem('sc_mode'); return MODES[v] ? v : 'rapid'; } catch (e) { return 'rapid'; } };
 const modeBtns = (cur) => `<div class="modes">${Object.keys(MODES).map((k) => `<button class="mode${k === cur ? ' on' : ''}" data-mode="${k}"><span class="mi">${MODES[k].ic}</span><b>${MODES[k].n}</b><span class="muted small">${MODES[k].t}</span></button>`).join('')}</div>`;
@@ -158,7 +158,8 @@ setInterval(() => { if (S.connected && S.tab === 'watch' && !(S.game && !S.game.
 
 function handle(m) {
   switch (m.t) {
-    case 'auth_ok': S.me = m.me; S.connected = true; S.retry = 0; setStatus(true, 'En ligne'); renderChip(); $('loginView').classList.add('hidden'); $('mainView').classList.remove('hidden'); renderAll(); if (S.tab === 'rank') send({ t: 'leaderboard' }); break;
+    case 'auth_ok': S.me = m.me; S.connected = true; S.retry = 0; setStatus(true, 'En ligne'); renderChip(); $('loginView').classList.add('hidden'); $('mainView').classList.remove('hidden'); renderAll(); if (S.tab === 'rank') send({ t: 'leaderboard' });  botSync(); break;
+    case 'bot_ok': if (S.game && S.game.bot) S.game.srvId = m.id; break;
     case 'auth_fail': logout(m.error); break;
     case 'replaced': S.session = null; if (S.ws) { S.ws.onclose = null; } toast('Connecté ailleurs : cette page est déconnectée.'); setStatus(false, 'Connecté ailleurs'); break;
     case 'me': S.me = m.me; renderChip(); renderSide(); break;
@@ -604,7 +605,7 @@ function renderSide0() {
   } else if (S.tab === 'watch') {
     body = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Parties en direct</b><button class="btn sm" id="gRefresh">↻ Actualiser</button></div>` +
       (S.games === null ? '<div class="spin"></div>' : S.games.length === 0 ? '<div class="muted">Aucune partie en cours pour le moment.</div>' :
-        S.games.map((r) => `<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><div><div><b>${esc(r.white.pseudo)}</b> <span class="muted small">${r.white.elo}</span></div><div><b>${esc(r.black.pseudo)}</b> <span class="muted small">${r.black.elo}</span></div></div><div style="text-align:right"><div class="muted small">${Math.ceil(r.plies / 2)} coups · 👁 ${r.specs}</div><button class="btn sm primary" style="padding:5px 12px;margin-top:6px" data-spec="${r.id}" ${S.connected ? '' : 'disabled'}>Regarder</button></div></div></div>`).join(''));
+        S.games.map((r) => `<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><div><div><b>${esc(r.white.pseudo)}</b> <span class="muted small">${r.white.elo}</span></div><div><b>${esc(r.black.pseudo)}</b> <span class="muted small">${r.black.elo}</span></div></div><div style="text-align:right"><div class="muted small">${r.bot ? '🤖 vs ordinateur · ' : ''}${Math.ceil(r.plies / 2)} coups · 👁 ${r.specs}</div><button class="btn sm primary" style="padding:5px 12px;margin-top:6px" data-spec="${r.id}" ${S.connected ? '' : 'disabled'}>Regarder</button></div></div></div>`).join(''));
   } else if (S.tab === 'friend') {
     body = `<div class="card"><h3>Défier un ami</h3><div class="row"><input class="inp" id="fPseudo" placeholder="Pseudo de ton ami" maxlength="16"><button class="btn primary" style="padding:10px 16px" id="fGo" ${S.connected ? '' : 'disabled'}>Défier</button></div>
       <div class="muted small" style="margin-top:10px">Ton ami doit avoir la page d'échecs ouverte (via le launcher).</div>${modeBtns(S.mode)}<div class="muted small" style="margin-top:6px">La partie est classée, ${MODES[S.mode].t}.</div>
@@ -715,10 +716,12 @@ function botApply(uci, gid) {
   g.sans.push(r.san); g.plies++; g.last = { from: r.from, to: r.to }; S.sel = null; S.legal = [];
   S.anim = mkAnim(r.from, r.to);
   if (/x/.test(r.san)) sCapture(); else sMove(); if (/[+#]/.test(r.san)) sCheck();
+  send({ t: 'bot_move', from: r.from, to: r.to, promotion: r.promotion });
   clearMarks(); renderBoard(); renderBars(); renderSide();
   if (!botEnd() && S.pre) firePre();
 }
-function botPlayed(r) { const g = S.game; g.sans.push(r.san); g.plies++; if (/[+#]/.test(r.san)) sCheck(); renderBars(); renderSide(); if (!botEnd()) botThink(); }
+function botSync() { const g = S.game; if (g && g.bot && !g.over) send({ t: 'bot_start', id: g.srvId, elo: g.botElo, color: g.color, moves: g.sans }); }
+function botPlayed(r) { const g = S.game; send({ t: 'bot_move', from: r.from, to: r.to, promotion: r.promotion }); g.sans.push(r.san); g.plies++; if (/[+#]/.test(r.san)) sCheck(); renderBars(); renderSide(); if (!botEnd()) botThink(); }
 function botEnd() {
   const g = S.game; const c = S.chess; if (!g || !g.bot || g.over) return !!(g && g.over);
   let res = null, why = '';
@@ -731,7 +734,7 @@ function botEnd() {
   botFinish(res, why); return true;
 }
 function botFinish(res, why) {
-  const g = S.game; g.over = { result: res, reason: why, bot: true }; S.pre = null; S.sel = null; S.legal = []; clearTimeout(BOT.timer); BOT.want = null;
+  const g = S.game; if (g.over) return; send({ t: 'bot_end', result: res, reason: why }); g.over = { result: res, reason: why, bot: true }; S.pre = null; S.sel = null; S.legal = []; clearTimeout(BOT.timer); BOT.want = null;
   const mineW = g.color === 'w'; const win = res !== '1/2-1/2' && (res === '1-0') === mineW;
   const title = res === '1/2-1/2' ? 'Match nul' : win ? 'Victoire !' : 'Défaite'; const cls = res === '1/2-1/2' ? 'warn' : win ? 'pos' : 'neg';
   renderAll(); if (res !== '1/2-1/2') sEnd(win);
@@ -747,6 +750,7 @@ function startBot() {
   S.game = { id: 'bot', botId: Date.now(), bot: true, botElo: elo, color: col, mode: 'bot', white: col === 'w' ? me : bot, black: col === 'w' ? bot : me, plies: 0, sans: [], over: null, last: null, clocks: { w: 0, b: 0 }, clocksAt: Date.now() };
   S.flip = col === 'b'; S.sel = null; S.legal = []; S.pendingMove = false; S.chatP = []; S.chatS = [];
   $('overlay').innerHTML = ''; renderBanner(); renderAll(); sMove();
+  botSync();
   if (col === 'b') botThink();
 }
 function renderBotPanel(side) {
@@ -761,7 +765,7 @@ function renderBotPanel(side) {
   const mc = $('movesCard'); if (mc) mc.scrollTop = mc.scrollHeight;
   $('flipBtn').onclick = () => { S.flip = !S.flip; renderBoard(); renderBars(); };
   $('undoBtn').onclick = () => {
-    if (!canUndo) return; S.chess.undo(); S.chess.undo(); g.sans.splice(-2); g.plies -= 2;
+    if (!canUndo) return; send({ t: 'bot_undo' }); S.chess.undo(); S.chess.undo(); g.sans.splice(-2); g.plies -= 2;
     const h = S.chess.history({ verbose: true }); g.last = h.length ? { from: h[h.length - 1].from, to: h[h.length - 1].to } : null; S.sel = null; S.legal = []; S.pre = null; renderAll();
   };
   $('resBtn').onclick = () => { if (Date.now() - resignArmed < 3000) { resignArmed = 0; botFinish(g.color === 'w' ? '0-1' : '1-0', 'Abandon'); } else { resignArmed = Date.now(); $('resBtn').textContent = 'Confirmer ?'; setTimeout(() => { if ($('resBtn') && Date.now() - resignArmed >= 2900) $('resBtn').textContent = 'Abandonner'; }, 3000); } };
