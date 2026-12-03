@@ -122,3 +122,15 @@ a.who{color:var(--text);cursor:pointer;text-decoration:none}a.who:hover{color:va
 .clog{height:132px;overflow:auto;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px;display:flex;flex-direction:column;gap:3px}
 .cm{word-break:break-word}.cm b{color:var(--accent);margin-right:4px}.cm.me b{color:var(--good)}
 .cin{padding:8px 10px;font-size:14px}
+.bwrap{position:relative}
+.evalbar{position:absolute;left:-30px;top:0;bottom:0;width:20px;border-radius:6px;overflow:hidden;background:#1b1722;border:1px solid var(--line);z-index:3}
+.eb-w{position:absolute;left:0;right:0;bottom:0;height:50%;background:#ece7dc;transition:height .6s ease}
+.evalbar.flip .eb-w{bottom:auto;top:0}
+.evt{position:absolute;left:0;right:0;text-align:center;font:700 10px "Segoe UI",sans-serif;pointer-events:none}
+.modes{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:0 0 12px}
+.mode{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:10px;border:1px solid var(--line,#2a3140);background:rgba(255,255,255,.04);color:inherit;cursor:pointer;font:inherit}
+.mode:hover{background:rgba(255,255,255,.08)}
+.mode.on{border-color:#7aa2ff;background:rgba(122,162,255,.18);box-shadow:0 0 0 1px #7aa2ff inset}
+.mode .mi{font-size:20px}
+.marks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:7}
+.sq.pre::before{content:"";position:absolute;inset:0;background:rgba(214,56,56,.55)}
