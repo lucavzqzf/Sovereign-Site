@@ -117,3 +117,8 @@ a.who{color:var(--text);cursor:pointer;text-decoration:none}a.who:hover{color:va
 .swb{display:flex;width:34px;height:20px;border-radius:5px;overflow:hidden;border:1px solid #0006}.swb i{flex:1}
 .cust{margin-top:8px;gap:14px;font-size:13px}.cust label{display:flex;align-items:center;gap:6px;color:var(--muted)}
 .cust input[type=color]{width:34px;height:26px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer}
+.tabs button{padding:13px 2px;font-size:12.5px}
+.chat{margin-bottom:12px}
+.clog{height:132px;overflow:auto;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px;display:flex;flex-direction:column;gap:3px}
+.cm{word-break:break-word}.cm b{color:var(--accent);margin-right:4px}.cm.me b{color:var(--good)}
+.cin{padding:8px 10px;font-size:14px}
