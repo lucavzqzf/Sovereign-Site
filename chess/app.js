@@ -1,4 +1,5 @@
-import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/dist/esm/chess.js';
+import { Chess as ChessBase } from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/dist/esm/chess.js';
+class Chess extends ChessBase { load(f, o) { return super.load(f, Object.assign({}, o, { skipValidation: true })); } }
 import { SPRITE } from './pieces.js?v=2';
 const CFG = window.CHESS_CONFIG;
 const $ = (id) => document.getElementById(id);
@@ -7,12 +8,16 @@ document.body.insertAdjacentHTML('afterbegin', SPRITE);
 const glyph = (t, c) => `<svg class="pc ${c}" viewBox="0 0 45 45"><use href="#p${c}${t}"/></svg>`;
 
 // ------------------------------------------------------------ état
+const MODES = { bullet: { ic: '🚀', n: 'Bullet', t: '1 min', c: '1+0' }, blitz: { ic: '⚡', n: 'Blitz', t: '3 min', c: '3+0' }, rapid: { ic: '⏱', n: 'Rapide', t: '10 min', c: '10+0' }, random: { ic: '🎲', n: 'Aléatoire', t: '10 min', c: '10+0' } };
+const modeName = (k) => { const x = MODES[k] || MODES.rapid; return `${x.ic} ${x.n} · ${x.t}`; };
+const getMode = () => { try { const v = localStorage.getItem('sc_mode'); return MODES[v] ? v : 'rapid'; } catch (e) { return 'rapid'; } };
+const modeBtns = (cur) => `<div class="modes">${Object.keys(MODES).map((k) => `<button class="mode${k === cur ? ' on' : ''}" data-mode="${k}"><span class="mi">${MODES[k].ic}</span><b>${MODES[k].n}</b><span class="muted small">${MODES[k].t}</span></button>`).join('')}</div>`;
 const S = {
   me: null, session: null, ws: null, game: null, chess: new Chess(), sel: null, legal: [], drag: null,
   flip: false, tab: 'play', queue: null, incoming: [], outgoing: null, online: null,
-  lb: null, hist: null, games: null, chatP: [], chatS: [], draft: { p: '', s: '' }, histWho: null, pendingMove: false, retry: 0, sound: true, drawIn: false, drawOut: false, connected: false,
+  lb: null, hist: null, games: null, chatP: [], chatS: [], draft: { p: '', s: '' }, histWho: null, evalOn: true, mode: getMode(), pre: null, marks: { sq: {}, ar: [] }, mk: null, pendingMove: false, retry: 0, sound: true, drawIn: false, drawOut: false, connected: false,
 };
-try { S.sound = localStorage.getItem('sc_sound') !== '0'; } catch (e) { /* ok */ }
+try { S.sound = localStorage.getItem('sc_sound') !== '0'; S.evalOn = localStorage.getItem('sc_eval') !== '0'; } catch (e) { /* ok */ }
 
 // ------------------------------------------------------------ thème & son
 function setTheme(t) { document.documentElement.dataset.theme = t; try { localStorage.setItem('sc_theme', t); } catch (e) { /* ok */ } document.querySelectorAll('#themeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.th === t)); }
@@ -186,7 +191,7 @@ function handle(m) {
 function startGame(m) {
   S.chess.load(m.fen);
   S.game = { ...m, over: null, sans: m.moves || [], clocksAt: Date.now() };
-  S.flip = m.color === 'b'; S.sel = null; S.legal = []; S.queue = null; S.outgoing = null; S.incoming = []; S.pendingMove = false;
+  S.pre = null; S.marks = { sq: {}, ar: [] }; S.flip = m.color === 'b'; S.sel = null; S.legal = []; S.queue = null; S.outgoing = null; S.incoming = []; S.pendingMove = false;
   S.drawIn = !!m.drawOffer && m.drawOffer !== m.color; S.drawOut = !!m.drawOffer && m.drawOffer === m.color;
   S.chatP = m.chat || []; S.chatS = [];
   $('overlay').innerHTML = ''; renderBanner(); renderAll(); sMove();
@@ -195,7 +200,7 @@ function startSpec(m) {
   S.chess.load(m.fen);
   S.game = { ...m, color: 'w', spec: true, over: null, sans: m.moves || [], clocksAt: Date.now() };
   S.chatP = m.chat || []; S.chatS = m.chatS || [];
-  S.flip = false; S.sel = null; S.legal = []; S.queue = null; S.pendingMove = false; S.drawIn = S.drawOut = false;
+  S.pre = null; S.marks = { sq: {}, ar: [] }; S.flip = false; S.sel = null; S.legal = []; S.queue = null; S.pendingMove = false; S.drawIn = S.drawOut = false;
   $('overlay').innerHTML = ''; renderAll();
 }
 function leaveSpec() {
@@ -219,6 +224,7 @@ function onMove(m) {
   if (/[+#]/.test(m.san)) sCheck();
   if (mine && same) updateHint(); else renderBoard();
   renderBars(); renderSide();
+  if (!mine && !g.spec) { clearMarks(); if (S.pre) firePre(); }
 }
 function onOver(m) {
   const g = S.game; if (!g || g.id !== m.id) return;
@@ -230,7 +236,7 @@ function onOver(m) {
     $('specBack').onclick = () => { $('overlay').innerHTML = ''; leaveSpec(); };
     return;
   }
-  g.over = m; S.drawIn = S.drawOut = false; S.sel = null; S.legal = [];
+  g.over = m; S.drawIn = S.drawOut = false; S.sel = null; S.legal = []; S.pre = null;
   if (m.fen && S.chess.fen() !== m.fen) S.chess.load(m.fen);
   if (!m.aborted && typeof m.elo === 'number' && S.me) { S.me.elo = m.elo; renderChip(); send({ t: 'me' }); }
   renderAll(); showResult(m);
@@ -246,7 +252,7 @@ function showResult(m) {
   $('overlay').innerHTML = `<div class="modal"><div class="box"><h2 class="${cls}">${title}</h2><div class="muted">${esc(m.reason)}</div>
     ${m.aborted ? '<div class="muted small" style="margin-top:12px">Aucun point Elo gagné ni perdu.</div>' : `<div class="delta ${d >= 0 ? 'pos' : 'neg'}">${d >= 0 ? '+' : ''}${d} Elo</div><div class="muted">Nouvel Elo : <b style="color:var(--text)">${m.elo}</b></div>${m.saved === false ? '<div class="small neg" style="margin-top:8px">Impossible d\'enregistrer la partie (base indisponible).</div>' : ''}`}
     <div class="row" style="margin-top:20px;justify-content:center"><button class="btn primary" id="again">Rejouer</button><button class="btn" id="closeR">Fermer</button></div></div></div>`;
-  $('again').onclick = () => { $('overlay').innerHTML = ''; send({ t: 'queue_join' }); };
+  $('again').onclick = () => { $('overlay').innerHTML = ''; send({ t: 'queue_join', mode: S.mode }); };
   $('closeR').onclick = () => { $('overlay').innerHTML = ''; };
 }
 
@@ -267,13 +273,15 @@ function renderBoard() {
     const n = sqName(c, r), p = brd[r][c];
     const light = (r + c) % 2 === 0;
     const legalT = S.legal.find((m) => m.to === n);
-    const cls = ['sq', light ? 'l' : 'd', last.includes(n) ? 'hl' : '', S.sel === n ? 'sel' : '', chk === n ? 'chk' : ''].join(' ');
+    const cls = ['sq', light ? 'l' : 'd', last.includes(n) ? 'hl' : '', S.sel === n ? 'sel' : '', chk === n ? 'chk' : '', S.pre && (S.pre.from === n || S.pre.to === n) ? 'pre' : ''].join(' ');
     const dragging = S.drag && S.drag.moved && S.drag.from === n;
     html += `<div class="${cls}" data-sq="${n}">${(i % 8 === 0) ? `<span class="co rk">${8 - r}</span>` : ''}${(i >= 56) ? `<span class="co f">${files[c]}</span>` : ''}${p ? `<span class="pw" style="${dragging ? 'opacity:.25' : ''}">${glyph(p.type, p.color)}</span>` : ''}${legalT ? (p ? '<span class="ring"></span>' : '<span class="dot"></span>') : ''}</div>`;
   }
   b.innerHTML = html;
   if (S.anim) { const an = S.anim; S.anim = null; flyPiece(an.from, an.to); if (an.rook) flyPiece(an.rook.from, an.rook.to); }
+  renderMarks();
   updateHint();
+  evUpdate();
 }
 // anime la pièce qui vient d'arriver en `to` depuis la case `from`
 function mkAnim(from, to) {
@@ -301,14 +309,62 @@ function updateHint() {
   else if (g.plies < 2) h.textContent = (S.chess.turn() === g.color ? 'À toi de jouer ! ' : 'Ton adversaire doit jouer. ') + 'Premier coup à jouer dans les 30 s, sinon la partie est annulée.';
   else h.textContent = S.chess.turn() === g.color ? 'À toi de jouer.' : 'Ton adversaire réfléchit…';
 }
+$('board').addEventListener('contextmenu', (e) => e.preventDefault());
+const MK_COL = { g: '#15781b', r: '#c62828', y: '#e6a100', b: '#1565c0' };
+const mkColor = (e) => (e.shiftKey ? 'r' : e.ctrlKey ? 'y' : e.altKey ? 'b' : 'g');
+function clearMarks() { if (Object.keys(S.marks.sq).length || S.marks.ar.length) { S.marks = { sq: {}, ar: [] }; renderMarks(); } }
+function renderMarks() {
+  const svg = $('marks'); if (!svg) return;
+  const ctr = (n) => { const c = files.indexOf(n[0]), r = Number(n[1]); return S.flip ? [7 - c + 0.5, r - 1 + 0.5] : [c + 0.5, 8 - r + 0.5]; };
+  let h = '';
+  for (const n of Object.keys(S.marks.sq)) { const [x, y] = ctr(n); h += `<rect x="${x - 0.5}" y="${y - 0.5}" width="1" height="1" fill="${MK_COL[S.marks.sq[n]]}" opacity=".5"/>`; }
+  for (const a of S.marks.ar) {
+    const [x1, y1] = ctr(a.f), [x2, y2] = ctr(a.t); const dx = x2 - x1, dy = y2 - y1;
+    const kn = (Math.abs(dx) === 1 && Math.abs(dy) === 2) || (Math.abs(dx) === 2 && Math.abs(dy) === 1);
+    const pts = kn ? [[x1, y1], Math.abs(dx) > Math.abs(dy) ? [x2, y1] : [x1, y2], [x2, y2]] : [[x1, y1], [x2, y2]];
+    const pa = pts[pts.length - 2], pe = pts[pts.length - 1]; const L = Math.hypot(pe[0] - pa[0], pe[1] - pa[1]) || 1; const ux = (pe[0] - pa[0]) / L, uy = (pe[1] - pa[1]) / L;
+    const hl = 0.42, hw = 0.27; const bx = pe[0] - ux * hl, by = pe[1] - uy * hl;
+    const d = pts.slice(0, -1).map((p, i) => `${i ? 'L' : 'M'}${p[0]} ${p[1]}`).join('') + `L${bx} ${by}`;
+    const col = MK_COL[a.c];
+    h += `<g opacity=".82"><path d="${d}" fill="none" stroke="${col}" stroke-width=".17" stroke-linejoin="miter"/><polygon fill="${col}" points="${pe[0]},${pe[1]} ${bx - uy * hw},${by + ux * hw} ${bx + uy * hw},${by - ux * hw}"/></g>`;
+  }
+  svg.innerHTML = h;
+}
+function toggleMark(f, t, c) {
+  if (f === t) { if (S.marks.sq[f] === c) delete S.marks.sq[f]; else S.marks.sq[f] = c; }
+  else { const i = S.marks.ar.findIndex((x) => x.f === f && x.t === t); if (i >= 0) { const same = S.marks.ar[i].c === c; S.marks.ar.splice(i, 1); if (!same) S.marks.ar.push({ f, t, c }); } else S.marks.ar.push({ f, t, c }); }
+  renderMarks();
+}
+document.addEventListener('pointerup', (e) => {
+  const k = S.mk; if (!k || e.button !== 2) return; S.mk = null;
+  const el = document.elementFromPoint(e.clientX, e.clientY); const t = el && el.closest && el.closest('.sq');
+  if (t) toggleMark(k.from, t.dataset.sq, k.c);
+});
+function preMoves(sq) { // coups « pseudo-légaux » pour un pré-coup (comme si c'était à nous de jouer)
+  const f = S.chess.fen().split(' '); f[1] = S.game.color; f[3] = '-';
+  try { return new Chess(f.join(' ')).moves({ square: sq, verbose: true }); } catch (e) { return []; }
+}
+function firePre() {
+  const p = S.pre; S.pre = null; const g = S.game;
+  if (!p || !g || g.over || g.spec || S.chess.turn() !== g.color) { renderBoard(); return; }
+  const mv = S.chess.moves({ square: p.from, verbose: true }).find((m) => m.to === p.to);
+  if (!mv) { renderBoard(); return; }
+  S.legal = [mv]; commitMove(p.from, p.to, mv.promotion ? 'q' : undefined, false);
+}
 $('board').addEventListener('pointerdown', (e) => {
   const el = e.target.closest('.sq'); if (!el) return;
   const sq = el.dataset.sq; const g = S.game;
-  if (!g || g.over || g.spec || S.pendingMove) return;
+  if (e.button === 2) { S.mk = { from: sq, c: mkColor(e) }; e.preventDefault(); return; }
+  if (e.button !== 0) return;
+  clearMarks();
+  if (!g || g.over || g.spec) return;
+  const myT = S.chess.turn() === g.color;
+  if (S.pendingMove && myT) return;
   if (S.sel && S.legal.some((m) => m.to === sq)) { tryMove(S.sel, sq, true); return; }
+  if (S.pre) { S.pre = null; }
   const p = S.chess.get(sq);
-  if (p && p.color === g.color && S.chess.turn() === g.color) {
-    S.sel = sq; S.legal = S.chess.moves({ square: sq, verbose: true });
+  if (p && p.color === g.color) {
+    S.sel = sq; S.legal = myT ? S.chess.moves({ square: sq, verbose: true }) : preMoves(sq);
     S.drag = { from: sq, moved: false, x: e.clientX, y: e.clientY, piece: p };
     renderBoard();
   } else { S.sel = null; S.legal = []; renderBoard(); }
@@ -336,12 +392,14 @@ document.addEventListener('pointerup', (e) => {
 function tryMove(from, to, anim) {
   const mv = S.legal.filter((m) => m.from === from && m.to === to);
   if (!mv.length) return;
+  if (S.game.color !== S.chess.turn()) { S.pre = { from, to }; S.sel = null; S.legal = []; S.drag = null; renderBoard(); return; }
   if (mv[0].promotion) { askPromotion(from, to, anim); return; }
   commitMove(from, to, undefined, anim);
 }
 function commitMove(from, to, promotion, anim) {
   let r; try { r = S.chess.move({ from, to, promotion }); } catch (e) { r = null; }
   if (!r) return;
+  clearMarks(); S.pre = null;
   S.game.last = { from, to }; S.game.turn = S.chess.turn(); S.sel = null; S.legal = []; S.pendingMove = true; S.anim = anim ? mkAnim(from, to) : null;
   if (/x/.test(r.san)) sCapture(); else sMove();
   renderBoard();
@@ -364,7 +422,7 @@ const fmt = (ms) => { ms = Math.max(0, ms); if (ms < 20000) return (ms / 1000).t
 const ORDER = ['q', 'r', 'b', 'n', 'p'];
 function captures() { // cap[c][type] = nombre de pièces de couleur c déjà prises
   const cap = { w: {}, b: {} }; const g = S.game; if (!g) return cap;
-  const ch = new Chess();
+  const ch = g.startFen ? new Chess(g.startFen) : new Chess();
   for (const san of (g.sans || [])) {
     let r; try { r = ch.move(san); } catch (e) { break; }
     if (r && r.captured) { const c = r.color === 'w' ? 'b' : 'w'; cap[c][r.captured] = (cap[c][r.captured] || 0) + 1; }
@@ -443,6 +501,67 @@ function wireChat() {
     $('cgo-' + scope).onclick = () => { sendChat(scope); i.focus(); };
   }
 }
+// ------------------------------------------------------------ barre d'avantage (réservée aux spectateurs : jamais pendant ta propre partie)
+const SF_URL = 'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js';
+const EV = { w: null, ready: false, busy: false, want: null, cur: null, fail: false, last: '', pct: 50, label: '0.0' };
+function evEngine() {
+  if (EV.w || EV.fail) return;
+  try {
+    const blob = new Blob([`importScripts(${JSON.stringify(SF_URL)});`], { type: 'text/javascript' });
+    EV.w = new Worker(URL.createObjectURL(blob));
+    EV.w.onmessage = (e) => evMsg(String(e.data));
+    EV.w.onerror = () => { EV.fail = true; EV.w = null; EV.ready = false; evFallback(); };
+    EV.w.postMessage('uci');
+  } catch (e) { EV.fail = true; evFallback(); }
+}
+function evMsg(l) {
+  if (l === 'uciok') EV.w.postMessage('isready');
+  else if (l === 'readyok') { EV.ready = true; evNext(); }
+  else if (l.startsWith('info') && EV.cur) {
+    const d = /depth (\d+)/.exec(l), m = /score (cp|mate) (-?\d+)/.exec(l);
+    if (!m || !d || Number(d[1]) < 5) return;
+    const v = Number(m[2]) * (EV.cur.turn === 'w' ? 1 : -1);
+    if (m[1] === 'mate') { EV.pct = v > 0 ? 100 : 0; EV.label = 'M' + Math.abs(Number(m[2])); }
+    else { EV.pct = Math.max(2, Math.min(98, 100 / (1 + Math.pow(10, -v / 400)))); EV.label = (Math.abs(v) / 100).toFixed(1); }
+    EV.white = v >= 0; evPaint();
+  } else if (l.startsWith('bestmove')) { EV.busy = false; evNext(); }
+}
+function evNext() {
+  if (!EV.w || !EV.ready || EV.busy || !EV.want) return;
+  const fen = EV.want; EV.want = null; EV.cur = { fen, turn: fen.split(' ')[1] }; EV.busy = true;
+  EV.w.postMessage('position fen ' + fen); EV.w.postMessage('go movetime 1000');
+}
+function evFallback() { // sans moteur : on compte le matériel
+  const val = { p: 1, n: 3, b: 3, r: 5, q: 9 }; let d = 0;
+  for (const row of S.chess.board()) for (const p of row) if (p && val[p.type]) d += (p.color === 'w' ? 1 : -1) * val[p.type];
+  EV.pct = Math.max(2, Math.min(98, 100 / (1 + Math.pow(10, -d * 0.6 / 4)))); EV.label = Math.abs(d) + ' pts'; EV.white = d >= 0; evPaint();
+}
+function evPaint() {
+  const bar = $('evalbar'); const g = S.game; if (!bar || !g || !g.spec) return;
+  bar.classList.toggle('flip', S.flip);
+  $('evw').style.height = EV.pct + '%';
+  const t = $('evt'); t.textContent = EV.label;
+  const atBottom = EV.white !== S.flip; // le texte se place du côté de celui qui a l'avantage
+  t.style.top = atBottom ? 'auto' : '4px'; t.style.bottom = atBottom ? '4px' : 'auto';
+  t.style.color = EV.white ? '#222' : '#eee';
+}
+function evUpdate() {
+  const bar = $('evalbar'); if (!bar) return; const g = S.game;
+  const show = !!(g && g.spec && S.evalOn);
+  bar.classList.toggle('hidden', !show);
+  if (!show) { EV.last = ''; return; }
+  if (g.over) { // partie finie : résultat
+    const r = g.over.result; EV.pct = r === '1-0' ? 100 : r === '0-1' ? 0 : 50; EV.label = r === '1-0' ? '1-0' : r === '0-1' ? '0-1' : '½'; EV.white = r !== '0-1'; evPaint(); return;
+  }
+  const fen = S.chess.fen();
+  if (fen === EV.last) { evPaint(); return; }
+  EV.last = fen; EV.white = EV.pct >= 50;
+  if (S.chess.isCheckmate()) { EV.pct = S.chess.turn() === 'w' ? 0 : 100; EV.label = '#'; EV.white = EV.pct > 50; evPaint(); return; }
+  evEngine();
+  if (EV.fail) { evFallback(); return; }
+  EV.want = fen; if (EV.busy && EV.w) EV.w.postMessage('stop'); else evNext();
+  evPaint();
+}
 function renderSpecPanel(side) {
   const g = S.game; const sans = g.sans || [];
   let rows = '';
@@ -450,12 +569,13 @@ function renderSpecPanel(side) {
   side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">👁 Tu regardes · ${g.specs || 1} spectateur${(g.specs || 1) > 1 ? 's' : ''}</button></div><div class="pane">
     <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)} <span class="muted small">${g.white.elo}</span></b><span class="muted small">contre</span><b>${esc(g.black.pseudo)} <span class="muted small">${g.black.elo}</span></b></div></div>
     <div class="card" style="max-height:140px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
-    <div class="row" style="margin-bottom:14px"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn danger" id="specLeave">Quitter</button></div>
+    <div class="row" style="margin-bottom:14px"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="evTog">📊 Avantage : ${S.evalOn ? 'oui' : 'non'}</button><button class="btn danger" id="specLeave">Quitter</button></div>
     ${chatBox('p', 'Discussion des joueurs', false)}
     ${chatBox('s', 'Discussion des spectateurs', true)}</div>`;
   const mc = $('movesCard'); if (mc) mc.scrollTop = mc.scrollHeight;
   $('flipBtn').onclick = () => { S.flip = !S.flip; renderBoard(); renderBars(); };
   $('specLeave').onclick = leaveSpec;
+  $('evTog').onclick = () => { S.evalOn = !S.evalOn; try { localStorage.setItem('sc_eval', S.evalOn ? '1' : '0'); } catch (e) { /* ok */ } EV.last = ''; evUpdate(); renderSide(); };
 }
 function renderSide0() {
   const side = $('side'); const g = S.game;
@@ -467,9 +587,9 @@ function renderSide0() {
     const me = S.me || { elo: 1000, games: 0, wins: 0, losses: 0, draws: 0, rank: '-' };
     body = `<div class="card"><h3>Ton niveau</h3><div class="big">${me.elo} <span class="muted small" style="font-weight:400">Elo · rang #${me.rank ?? '-'}</span></div>
       <div class="stats"><div><b>${me.games}</b><span>Parties</span></div><div><b class="pos">${me.wins}</b><span>Victoires</span></div><div><b>${me.draws}</b><span>Nulles</span></div><div><b class="neg">${me.losses}</b><span>Défaites</span></div></div></div>
-      <div class="card"><h3>Partie rapide · 10 min</h3>${S.queue
+      <div class="card"><h3>${modeName(S.queue ? S.queue.mode : S.mode)}</h3>${S.queue ? '' : modeBtns(S.mode)}${S.queue
         ? `<div class="spin"></div><div style="text-align:center">Recherche d'un adversaire…<div class="muted small">Écart Elo accepté : ±${S.queue.range} · ${S.queue.waited}s</div></div><button class="btn danger" style="width:100%;margin-top:14px" id="qLeave">Annuler</button>`
-        : `<div class="muted small" style="margin-bottom:12px">Tu es associé à un joueur de ton niveau. Cadence 10+0, classée.</div><button class="btn primary" style="width:100%" id="qJoin" ${S.connected ? '' : 'disabled'}>Trouver une partie</button>`}</div>
+        : `<div class="muted small" style="margin-bottom:12px">Tu es associé à un joueur de ton niveau. Cadence ${MODES[S.mode].c}, classée.</div><button class="btn primary" style="width:100%" id="qJoin" ${S.connected ? '' : 'disabled'}>Trouver une partie</button>`}</div>
       <div class="muted small" style="text-align:center">${S.online ? `${S.online.n} joueur${S.online.n > 1 ? 's' : ''} en ligne · ${S.online.games} partie${S.online.games > 1 ? 's' : ''} en cours` : ''}</div>`;
   } else if (S.tab === 'watch') {
     body = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Parties en direct</b><button class="btn sm" id="gRefresh">↻ Actualiser</button></div>` +
@@ -477,9 +597,9 @@ function renderSide0() {
         S.games.map((r) => `<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><div><div><b>${esc(r.white.pseudo)}</b> <span class="muted small">${r.white.elo}</span></div><div><b>${esc(r.black.pseudo)}</b> <span class="muted small">${r.black.elo}</span></div></div><div style="text-align:right"><div class="muted small">${Math.ceil(r.plies / 2)} coups · 👁 ${r.specs}</div><button class="btn sm primary" style="padding:5px 12px;margin-top:6px" data-spec="${r.id}" ${S.connected ? '' : 'disabled'}>Regarder</button></div></div></div>`).join(''));
   } else if (S.tab === 'friend') {
     body = `<div class="card"><h3>Défier un ami</h3><div class="row"><input class="inp" id="fPseudo" placeholder="Pseudo de ton ami" maxlength="16"><button class="btn primary" style="padding:10px 16px" id="fGo" ${S.connected ? '' : 'disabled'}>Défier</button></div>
-      <div class="muted small" style="margin-top:10px">Ton ami doit avoir la page d'échecs ouverte (via le launcher). La partie est classée, 10 min.</div>
+      <div class="muted small" style="margin-top:10px">Ton ami doit avoir la page d'échecs ouverte (via le launcher).</div>${modeBtns(S.mode)}<div class="muted small" style="margin-top:6px">La partie est classée, ${MODES[S.mode].t}.</div>
       ${S.outgoing ? `<div class="row" style="margin-top:12px;justify-content:space-between"><span>⏳ En attente de <b>${esc(S.outgoing)}</b>…</span><button class="btn sm danger" id="fCancel">Annuler</button></div>` : ''}</div>
-      <div class="card"><h3>Défis reçus</h3>${S.incoming.length ? S.incoming.map((c) => `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span>${esc(c.from)} <span class="muted small">(${c.elo})</span></span><span class="row"><button class="btn sm primary" style="padding:5px 10px" data-acc="${esc(c.from)}">Accepter</button><button class="btn sm" data-dec="${esc(c.from)}">Refuser</button></span></div>`).join('') : '<div class="muted small">Aucun défi pour le moment.</div>'}</div>`;
+      <div class="card"><h3>Défis reçus</h3>${S.incoming.length ? S.incoming.map((c) => `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span>${esc(c.from)} <span class="muted small">(${c.elo}) · ${modeName(c.mode)}</span></span><span class="row"><button class="btn sm primary" style="padding:5px 10px" data-acc="${esc(c.from)}">Accepter</button><button class="btn sm" data-dec="${esc(c.from)}">Refuser</button></span></div>`).join('') : '<div class="muted small">Aucun défi pour le moment.</div>'}</div>`;
   } else if (S.tab === 'hist') {
     const who = S.histWho || (S.me && S.me.pseudo) || '';
     body = `<div class="small muted" style="margin-bottom:8px">Parties de <b style="color:var(--text)">${esc(who)}</b>${who !== (S.me && S.me.pseudo) ? ' · <a class="who" id="histMe" style="color:var(--accent)">voir les miennes</a>' : ''}</div>` +
@@ -494,11 +614,12 @@ function renderSide0() {
   if (keep !== null) { const i = $('fPseudo'); i.value = keep; i.focus(); }
   side.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; if (S.tab === 'rank') send({ t: 'leaderboard' }); if (S.tab === 'hist') { S.hist = null; S.histWho = null; send({ t: 'history' }); } if (S.tab === 'play') send({ t: 'me' }); if (S.tab === 'watch') { S.games = null; send({ t: 'games_list' }); } renderSide(); });
   if ($('gRefresh')) $('gRefresh').onclick = () => send({ t: 'games_list' });
+  side.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { S.mode = b.dataset.mode; try { localStorage.setItem('sc_mode', S.mode); } catch (e) {} renderSide(); });
   side.querySelectorAll('[data-spec]').forEach((b) => b.onclick = () => send({ t: 'spectate', id: Number(b.dataset.spec) }));
   const q = (id) => $(id);
-  if (q('qJoin')) q('qJoin').onclick = () => { send({ t: 'queue_join' }); beep(500, 0.06); };
+  if (q('qJoin')) q('qJoin').onclick = () => { send({ t: 'queue_join', mode: S.mode }); beep(500, 0.06); };
   if (q('qLeave')) q('qLeave').onclick = () => send({ t: 'queue_leave' });
-  if (q('fGo')) { const go = () => { const v = q('fPseudo').value.trim(); if (v) send({ t: 'challenge', to: v }); }; q('fGo').onclick = go; q('fPseudo').onkeydown = (e) => { if (e.key === 'Enter') go(); }; }
+  if (q('fGo')) { const go = () => { const v = q('fPseudo').value.trim(); if (v) send({ t: 'challenge', to: v, mode: S.mode }); }; q('fGo').onclick = go; q('fPseudo').onkeydown = (e) => { if (e.key === 'Enter') go(); }; }
   if (q('fCancel')) q('fCancel').onclick = () => send({ t: 'challenge_cancel' });
   side.querySelectorAll('[data-acc]').forEach((b) => b.onclick = () => send({ t: 'challenge_accept', from: b.dataset.acc }));
   side.querySelectorAll('[data-dec]').forEach((b) => b.onclick = () => { send({ t: 'challenge_decline', from: b.dataset.dec }); S.incoming = S.incoming.filter((c) => c.from !== b.dataset.dec); renderBanner(); renderSide(); });
@@ -511,7 +632,7 @@ function renderGamePanel(side) {
   let rows = '';
   for (let i = 0; i < sans.length; i += 2) rows += `<span class="no">${i / 2 + 1}.</span><span class="m ${i === sans.length - 1 ? 'cur' : ''}">${esc(sans[i])}</span><span class="m ${i + 1 === sans.length - 1 ? 'cur' : ''}">${sans[i + 1] ? esc(sans[i + 1]) : ''}</span>`;
   side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">Partie en cours</button></div><div class="pane">
-    <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)}</b><span class="muted small">contre</span><b>${esc(g.black.pseudo)}</b></div><div class="muted small" style="text-align:center;margin-top:4px">Partie rapide 10+0 · classée</div></div>
+    <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)}</b><span class="muted small">contre</span><b>${esc(g.black.pseudo)}</b></div><div class="muted small" style="text-align:center;margin-top:4px">${modeName(g.mode)} · classée</div></div>
     ${S.drawIn ? `<div class="card" style="border-color:var(--warn)"><div style="margin-bottom:10px">Ton adversaire propose la nulle.</div><div class="row"><button class="btn sm primary" id="drAcc">Accepter</button><button class="btn sm" id="drDec">Refuser</button></div></div>` : ''}
     <div class="card" style="max-height:150px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
     <div class="row" style="flex-wrap:wrap"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="drawBtn" ${(g.plies < 2 || S.drawOut) ? 'disabled style="opacity:.5"' : ''}>${S.drawOut ? 'Nulle proposée…' : '½ Proposer nulle'}</button><button class="btn danger" id="resBtn">${g.plies < 2 ? 'Annuler la partie' : 'Abandonner'}</button></div>
