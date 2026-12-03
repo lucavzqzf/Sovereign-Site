@@ -16,7 +16,7 @@ const modeBtns = (cur) => `<div class="modes">${Object.keys(MODES).map((k) => `<
 const S = {
   me: null, session: null, ws: null, game: null, chess: new Chess(), sel: null, legal: [], drag: null,
   flip: false, tab: 'play', queue: null, incoming: [], outgoing: null, online: null,
-  lb: null, hist: null, games: null, chatP: [], chatS: [], draft: { p: '', s: '' }, histWho: null, evalOn: true, mode: getMode(), bestOn: lsGet('sc_best') === '1', engArrow: null, rev: null, botElo: Number(lsGet('sc_botelo')) || 1400, botCol: lsGet('sc_botcol') || 'r', pre: null, marks: { sq: {}, ar: [] }, mk: null, pendingMove: false, retry: 0, sound: true, drawIn: false, drawOut: false, connected: false,
+  lb: null, hist: null, games: null, chatP: [], chatS: [], draft: { p: '', s: '' }, histWho: null, evalOn: true, mode: getMode(), bestOn: lsGet('sc_best') === '1', engArrow: null, rev: null, botElo: Number(lsGet('sc_botelo')) || 1400, botFree: lsGet('sc_botfree') === '1', botCol: lsGet('sc_botcol') || 'r', pre: null, marks: { sq: {}, ar: [] }, mk: null, pendingMove: false, retry: 0, sound: true, drawIn: false, drawOut: false, connected: false,
 };
 try { S.sound = localStorage.getItem('sc_sound') !== '0'; S.evalOn = localStorage.getItem('sc_eval') !== '0'; } catch (e) { /* ok */ }
 
@@ -459,11 +459,12 @@ function renderBars() {
 function tickClocks() {
   const g = S.game; if (!g) return;
   if (g.rev) { for (const id of ['clkTop', 'clkBot']) { const el = $(id); if (el) { el.textContent = ''; el.classList.remove('run', 'low'); } } return; }
-  if (g.bot) { for (const id of ['clkTop', 'clkBot']) { const el = $(id); if (el) { el.textContent = '∞'; el.classList.remove('run', 'low'); } } return; }
+  if (g.bot && (g.spec || g.botFree)) { for (const id of ['clkTop', 'clkBot']) { const el = $(id); if (el) { el.textContent = '∞'; el.classList.remove('run', 'low'); } } return; }
   const now = Date.now(); const c = { ...g.clocks };
   const turn = S.chess.turn();
   const run = !g.over && (g.plies || 0) >= 2;
   if (run) c[turn] = Math.max(0, c[turn] - (now - g.clocksAt));
+  if (g.bot && run && c[turn] <= 0) { botFinish(turn === 'w' ? '0-1' : '1-0', 'Temps écoulé'); return; }
   const vc = viewOf(g); const oppC = vc === 'w' ? 'b' : 'w';
   const set = (id, col) => { const el = $(id); if (!el) return; el.textContent = fmt(c[col]); el.classList.toggle('run', run && turn === col); el.classList.toggle('low', run && turn === col && c[col] < 20000); };
   set('clkTop', oppC); set('clkBot', vc);
@@ -605,7 +606,9 @@ function renderSide0() {
         ? `<div class="spin"></div><div style="text-align:center">Recherche d'un adversaire…<div class="muted small">Écart Elo accepté : ±${S.queue.range} · ${S.queue.waited}s</div></div><button class="btn danger" style="width:100%;margin-top:14px" id="qLeave">Annuler</button>`
         : `<div class="muted small" style="margin-bottom:12px">Tu es associé à un joueur de ton niveau. Cadence ${MODES[S.mode].c}, classée.</div><button class="btn primary" style="width:100%" id="qJoin" ${S.connected ? '' : 'disabled'}>Trouver une partie</button>`}</div>
       <div class="card"><h3>🤖 Jouer contre l'ordinateur</h3>
-        <div class="muted small" style="margin-bottom:8px">Choisis le niveau du bot. Pas de classement, pas d'attente, sans limite de temps.</div>
+        <div class="muted small" style="margin-bottom:8px">Choisis le niveau du bot et le mode de jeu. Pas de classement, pas d'attente.</div>
+        ${modeBtns(S.mode)}
+        <button class="btn" style="width:100%;margin-bottom:10px" id="botFreeBtn">${S.botFree ? '∞ Sans horloge : oui' : '⏱ Avec horloge (' + MODES[S.mode].t + ')'}</button>
         <div class="row" style="justify-content:space-between;margin-bottom:4px"><span>Niveau du bot</span><b id="botEloTxt">${S.botElo} Elo</b></div>
         <input type="range" id="botElo" min="400" max="3000" step="50" value="${S.botElo}" style="width:100%">
         <div class="row" style="justify-content:space-between;font-size:11px" ><span class="muted">Débutant</span><span class="muted">Maître</span></div>
@@ -615,7 +618,7 @@ function renderSide0() {
   } else if (S.tab === 'watch') {
     body = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Parties en direct</b><button class="btn sm" id="gRefresh">↻ Actualiser</button></div>` +
       (S.games === null ? '<div class="spin"></div>' : S.games.length === 0 ? '<div class="muted">Aucune partie en cours pour le moment.</div>' :
-        S.games.map((r) => `<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><div><div><b>${esc(r.white.pseudo)}</b> <span class="muted small">${r.white.elo}</span></div><div><b>${esc(r.black.pseudo)}</b> <span class="muted small">${r.black.elo}</span></div></div><div style="text-align:right"><div class="muted small">${r.bot ? '🤖 vs ordinateur · ' : ''}${Math.ceil(r.plies / 2)} coups · 👁 ${r.specs}</div><button class="btn sm primary" style="padding:5px 12px;margin-top:6px" data-spec="${r.id}" ${S.connected ? '' : 'disabled'}>Regarder</button></div></div></div>`).join(''));
+        S.games.map((r) => `<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><div><div><b>${esc(r.white.pseudo)}</b> <span class="muted small">${r.white.elo}</span></div><div><b>${esc(r.black.pseudo)}</b> <span class="muted small">${r.black.elo}</span></div></div><div style="text-align:right"><div class="muted small">${r.bot ? '🤖 vs ordinateur · ' + (r.bmode && r.bmode !== 'free' && MODES[r.bmode] ? MODES[r.bmode].n + ' · ' : '') : ''}${Math.ceil(r.plies / 2)} coups · 👁 ${r.specs}</div><button class="btn sm primary" style="padding:5px 12px;margin-top:6px" data-spec="${r.id}" ${S.connected ? '' : 'disabled'}>Regarder</button></div></div></div>`).join(''));
   } else if (S.tab === 'friend') {
     body = `<div class="card"><h3>Défier un ami</h3><div class="row"><input class="inp" id="fPseudo" placeholder="Pseudo de ton ami" maxlength="16"><button class="btn primary" style="padding:10px 16px" id="fGo" ${S.connected ? '' : 'disabled'}>Défier</button></div>
       <div class="muted small" style="margin-top:10px">Ton ami doit avoir la page d'échecs ouverte (via le launcher).</div>${modeBtns(S.mode)}<div class="muted small" style="margin-top:6px">La partie est classée, ${MODES[S.mode].t}.</div>
@@ -637,6 +640,7 @@ function renderSide0() {
   if ($('gRefresh')) $('gRefresh').onclick = () => send({ t: 'games_list' });
   if ($('botElo')) $('botElo').oninput = () => { S.botElo = Number($('botElo').value); $('botEloTxt').textContent = S.botElo + ' Elo'; try { localStorage.setItem('sc_botelo', S.botElo); } catch (e) {} };
   side.querySelectorAll('[data-botcol]').forEach((b) => b.onclick = () => { S.botCol = b.dataset.botcol; try { localStorage.setItem('sc_botcol', S.botCol); } catch (e) {} renderSide(); });
+  if ($('botFreeBtn')) $('botFreeBtn').onclick = () => { S.botFree = !S.botFree; try { localStorage.setItem('sc_botfree', S.botFree ? '1' : '0'); } catch (e) { /* ok */ } renderSide(); };
   if ($('botGo')) $('botGo').onclick = () => startBot();
   if ($('rvOpen')) $('rvOpen').onclick = () => startReview(S.game);
   side.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { S.mode = b.dataset.mode; try { localStorage.setItem('sc_mode', S.mode); } catch (e) {} renderSide(); });
@@ -669,6 +673,19 @@ function renderGamePanel(side) {
   $('resBtn').onclick = () => { if (Date.now() - resignArmed < 3000) { send({ t: 'resign' }); resignArmed = 0; } else { resignArmed = Date.now(); $('resBtn').textContent = 'Confirmer ?'; setTimeout(() => { if ($('resBtn') && Date.now() - resignArmed >= 2900) $('resBtn').textContent = g.plies < 2 ? 'Annuler la partie' : 'Abandonner'; }, 3000); } };
 }
 // ------------------------------------------------------------ jouer contre l'ordinateur (Stockfish local, sans serveur)
+const MODE_MS = { bullet: 60000, blitz: 180000, rapid: 600000, random: 600000 };
+function randomFen() { // même disposition mélangée pour les deux camps (1 roi, 1 dame, 2 tours, 2 fous, 2 cavaliers, 8 pions)
+  const bag = ['k', 'q', 'r', 'r', 'b', 'b', 'n', 'n', 'p', 'p', 'p', 'p', 'p', 'p', 'p', 'p'];
+  for (let t = 0; t < 500; t++) {
+    const s = bag.slice();
+    for (let i = s.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [s[i], s[j]] = [s[j], s[i]]; }
+    const r1 = s.slice(0, 8), r2 = s.slice(8); const wh = (r) => r.map((p) => p.toUpperCase()).join(''); const bl = (r) => r.join('');
+    const mk = (turn) => `${bl(r1)}/${bl(r2)}/8/8/8/8/${wh(r2)}/${wh(r1)} ${turn} - - 0 1`;
+    try { const x = new Chess(mk('w')), y = new Chess(mk('b')); if (x.inCheck() || y.inCheck() || !x.moves().length || !y.moves().length) continue; return mk('w'); } catch (e) { /* retry */ }
+  }
+  return undefined;
+}
+function botClock(color) { const g = S.game; if (!g || g.botFree) return; const now = Date.now(); if (g.plies >= 2) g.clocks[color] = Math.max(0, g.clocks[color] - (now - g.clocksAt)); g.clocksAt = now; }
 const BOT = { w: null, ready: false, fail: false, want: null, timer: 0, gid: 0 };
 function botParams(elo) { // niveau Stockfish approximatif + temps de réflexion + part de coups « ratés » pour les bas niveaux
   const skill = elo < 1300 ? 0 : Math.max(0, Math.min(20, Math.round((elo - 1300) / 95)));
@@ -724,15 +741,15 @@ function botApply(uci, gid) {
   let r; try { r = S.chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }); } catch (e) { r = null; }
   if (!r) { const m = botRandomMove(); if (m) { try { r = S.chess.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] }); uci = m; } catch (e) { r = null; } } }
   if (!r) return;
-  g.sans.push(r.san); g.plies++; g.last = { from: r.from, to: r.to }; S.sel = null; S.legal = [];
+  botClock(r.color); g.sans.push(r.san); g.plies++; g.last = { from: r.from, to: r.to }; S.sel = null; S.legal = [];
   S.anim = mkAnim(r.from, r.to);
   if (/x/.test(r.san)) sCapture(); else sMove(); if (/[+#]/.test(r.san)) sCheck();
   send({ t: 'bot_move', from: r.from, to: r.to, promotion: r.promotion });
   clearMarks(); renderBoard(); renderBars(); renderSide();
   if (!botEnd() && S.pre) firePre();
 }
-function botSync() { const g = S.game; if (g && g.bot && !g.over) send({ t: 'bot_start', id: g.srvId, elo: g.botElo, color: g.color, moves: g.sans }); }
-function botPlayed(r) { const g = S.game; send({ t: 'bot_move', from: r.from, to: r.to, promotion: r.promotion }); g.sans.push(r.san); g.plies++; if (/[+#]/.test(r.san)) sCheck(); renderBars(); renderSide(); if (!botEnd()) botThink(); }
+function botSync() { const g = S.game; if (g && g.bot && !g.over) send({ t: 'bot_start', id: g.srvId, elo: g.botElo, color: g.color, moves: g.sans, startFen: g.startFen, bmode: g.bmode, free: g.botFree }); }
+function botPlayed(r) { const g = S.game; botClock(r.color); send({ t: 'bot_move', from: r.from, to: r.to, promotion: r.promotion }); g.sans.push(r.san); g.plies++; if (/[+#]/.test(r.san)) sCheck(); renderBars(); renderSide(); if (!botEnd()) botThink(); }
 function botEnd() {
   const g = S.game; const c = S.chess; if (!g || !g.bot || g.over) return !!(g && g.over);
   let res = null, why = '';
@@ -757,9 +774,10 @@ function botFinish(res, why) {
 }
 function startBot() {
   const elo = S.botElo; const col = S.botCol === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : S.botCol;
-  S.chess = new Chess(); S.queue = null; S.outgoing = null; S.pre = null; S.marks = { sq: {}, ar: [] };
+  const bmode = S.mode; const sf = bmode === 'random' ? randomFen() : undefined; const ms = S.botFree ? 0 : MODE_MS[bmode] || 600000;
+  S.chess = sf ? new Chess(sf) : new Chess(); S.queue = null; S.outgoing = null; S.pre = null; S.marks = { sq: {}, ar: [] };
   const me = { pseudo: S.me ? S.me.pseudo : 'Toi', elo: S.me ? S.me.elo : 1000 }, bot = { pseudo: 'Ordinateur', elo };
-  S.game = { id: 'bot', botId: Date.now(), bot: true, botElo: elo, color: col, mode: 'bot', white: col === 'w' ? me : bot, black: col === 'w' ? bot : me, plies: 0, sans: [], over: null, last: null, clocks: { w: 0, b: 0 }, clocksAt: Date.now() };
+  S.game = { id: 'bot', botId: Date.now(), bot: true, botElo: elo, color: col, mode: 'bot', bmode, botFree: S.botFree, startFen: sf, white: col === 'w' ? me : bot, black: col === 'w' ? bot : me, plies: 0, sans: [], over: null, last: null, clocks: { w: ms, b: ms }, clocksAt: Date.now() };
   S.flip = col === 'b'; S.sel = null; S.legal = []; S.pendingMove = false; S.chatP = []; S.chatS = [];
   $('overlay').innerHTML = ''; renderBanner(); renderAll(); sMove();
   botSync();
@@ -771,14 +789,14 @@ function renderBotPanel(side) {
   for (let i = 0; i < sans.length; i += 2) rows += `<span class="no">${i / 2 + 1}.</span><span class="m ${i === sans.length - 1 ? 'cur' : ''}">${esc(sans[i])}</span><span class="m ${i + 1 === sans.length - 1 ? 'cur' : ''}">${sans[i + 1] ? esc(sans[i + 1]) : ''}</span>`;
   const canUndo = g.plies >= 1 && S.chess.turn() === g.color && g.plies >= (g.color === 'w' ? 2 : 3);
   side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">Contre l'ordinateur</button></div><div class="pane">
-    <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)}</b><span class="muted small">contre</span><b>${esc(g.black.pseudo)}</b></div><div class="muted small" style="text-align:center;margin-top:4px">🤖 Niveau ${g.botElo} Elo · non classée · sans limite de temps</div></div>
+    <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)}</b><span class="muted small">contre</span><b>${esc(g.black.pseudo)}</b></div><div class="muted small" style="text-align:center;margin-top:4px">🤖 Niveau ${g.botElo} Elo · ${g.botFree ? 'sans horloge' : modeName(g.bmode)} · non classée</div></div>
     <div class="card" style="max-height:200px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
     <div class="row" style="flex-wrap:wrap"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="undoBtn" ${canUndo ? '' : 'disabled style="opacity:.5"'}>↩ Reprendre mon coup</button><button class="btn danger" id="resBtn">Abandonner</button></div></div>`;
   const mc = $('movesCard'); if (mc) mc.scrollTop = mc.scrollHeight;
   $('flipBtn').onclick = () => { S.flip = !S.flip; renderBoard(); renderBars(); };
   $('undoBtn').onclick = () => {
     if (!canUndo) return; send({ t: 'bot_undo' }); S.chess.undo(); S.chess.undo(); g.sans.splice(-2); g.plies -= 2;
-    const h = S.chess.history({ verbose: true }); g.last = h.length ? { from: h[h.length - 1].from, to: h[h.length - 1].to } : null; S.sel = null; S.legal = []; S.pre = null; renderAll();
+    const h = S.chess.history({ verbose: true }); g.last = h.length ? { from: h[h.length - 1].from, to: h[h.length - 1].to } : null; S.sel = null; S.legal = []; S.pre = null; g.clocksAt = Date.now(); renderAll();
   };
   $('resBtn').onclick = () => { if (Date.now() - resignArmed < 3000) { resignArmed = 0; botFinish(g.color === 'w' ? '0-1' : '1-0', 'Abandon'); } else { resignArmed = Date.now(); $('resBtn').textContent = 'Confirmer ?'; setTimeout(() => { if ($('resBtn') && Date.now() - resignArmed >= 2900) $('resBtn').textContent = 'Abandonner'; }, 3000); } };
 }
