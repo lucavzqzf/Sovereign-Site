@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 document.body.insertAdjacentHTML('afterbegin', SPRITE);
 const glyph = (t, c) => `<svg class="pc ${c}" viewBox="0 0 45 45"><use href="#p${c}${t}"/></svg>`;
-
+ 
 // ------------------------------------------------------------ état
 const MODES = { bullet: { ic: '🚀', n: 'Bullet', t: '1 min', c: '1+0' }, blitz: { ic: '⚡', n: 'Blitz', t: '3 min', c: '3+0' }, rapid: { ic: '⏱', n: 'Rapide', t: '10 min', c: '10+0' }, random: { ic: '🎲', n: 'Aléatoire', t: '10 min', c: '10+0' } };
 const modeName = (k) => { if (k === 'bot') return '🤖 Contre l\'ordinateur'; const x = MODES[k] || MODES.rapid; return `${x.ic} ${x.n} · ${x.t}`; };
@@ -19,7 +19,7 @@ const S = {
   lb: null, hist: null, games: null, chatP: [], chatS: [], draft: { p: '', s: '' }, histWho: null, evalOn: true, mode: getMode(), bestOn: lsGet('sc_best') === '1', engArrow: null, rev: null, botElo: Number(lsGet('sc_botelo')) || 1400, botFree: lsGet('sc_botfree') === '1', botCol: lsGet('sc_botcol') || 'r', pre: null, marks: { sq: {}, ar: [] }, mk: null, pendingMove: false, retry: 0, sound: true, drawIn: false, drawOut: false, connected: false,
 };
 try { S.sound = localStorage.getItem('sc_sound') !== '0'; S.evalOn = localStorage.getItem('sc_eval') !== '0'; } catch (e) { /* ok */ }
-
+ 
 // ------------------------------------------------------------ thème & son
 function setTheme(t) { document.documentElement.dataset.theme = t; try { localStorage.setItem('sc_theme', t); } catch (e) { /* ok */ } document.querySelectorAll('#themeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.th === t)); }
 try { setTheme(localStorage.getItem('sc_theme') || 'sov'); } catch (e) { setTheme('sov'); }
@@ -87,7 +87,7 @@ const sMove = () => beep(320, 0.07, 0.1, 'triangle');
 const sCapture = () => { beep(220, 0.09, 0.14, 'square'); };
 const sCheck = () => { beep(520, 0.12, 0.09); };
 const sEnd = (win) => { beep(win ? 660 : 200, 0.25, 0.12); setTimeout(() => beep(win ? 880 : 150, 0.3, 0.12), 180); };
-
+ 
 // ------------------------------------------------------------ comptes (Supabase, clé publique)
 async function rpc(name, args) {
   const res = await fetch(`${CFG.supabaseUrl}/rest/v1/rpc/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.anonKey }, body: JSON.stringify(args) });
@@ -109,7 +109,7 @@ function hydrateAvatars() {
     if (img) { el.style.backgroundImage = `url(${img})`; el.textContent = ''; }
   });
 }
-
+ 
 // ------------------------------------------------------------ session
 function tokenValid(t) { const e = parseInt(String(t || '').split('.')[0], 10); return e && e > Date.now() / 1000 + 60; }
 function saveSession(s) { S.session = s; try { localStorage.setItem('sc_session', JSON.stringify(s)); } catch (e) { /* ok */ } }
@@ -134,7 +134,7 @@ $('loginForm').onsubmit = async (e) => {
   } catch (err) { $('lerr').textContent = 'Impossible de joindre le serveur de comptes.'; }
   $('lbtn').disabled = false;
 };
-
+ 
 // ------------------------------------------------------------ réseau
 function setStatus(on, txt) { $('dotc').classList.toggle('on', on); $('statusTxt').textContent = txt; }
 function send(o) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(o)); }
@@ -155,7 +155,7 @@ function connect() {
 }
 setInterval(() => send({ t: 'ping' }), 20000);
 setInterval(() => { if (S.connected && S.tab === 'watch' && !(S.game && !S.game.over)) send({ t: 'games_list' }); }, 6000);
-
+ 
 function handle(m) {
   switch (m.t) {
     case 'auth_ok': S.me = m.me; S.connected = true; S.retry = 0; setStatus(true, 'En ligne'); renderChip(); $('loginView').classList.add('hidden'); $('mainView').classList.remove('hidden'); renderAll(); if (S.tab === 'rank') send({ t: 'leaderboard' });  botSync(); break;
@@ -188,7 +188,7 @@ function handle(m) {
     default: break;
   }
 }
-
+ 
 // ------------------------------------------------------------ partie
 function startGame(m) {
   S.chess.load(m.fen);
@@ -259,7 +259,7 @@ function showResult(m) {
   $('again').onclick = () => { $('overlay').innerHTML = ''; send({ t: 'queue_join', mode: S.mode }); };
   $('closeR').onclick = () => { $('overlay').innerHTML = ''; };
 }
-
+ 
 // ------------------------------------------------------------ plateau
 const files = 'abcdefgh';
 function sqName(c, r) { return files[c] + (8 - r); } // c,r = colonne/ligne en FEN (r=0 en haut = rang 8)
@@ -421,7 +421,7 @@ function askPromotion(from, to, anim) {
   const bk = document.createElement('div'); bk.style.cssText = 'position:fixed;inset:0;z-index:25'; bk.onclick = () => { box.remove(); bk.remove(); S.sel = null; S.legal = []; renderBoard(); };
   document.body.appendChild(bk); document.body.appendChild(box);
 }
-
+ 
 // ------------------------------------------------------------ barres joueurs + horloges
 const fmt = (ms) => { ms = Math.max(0, ms); if (ms < 20000) return (ms / 1000).toFixed(1); const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const ORDER = ['q', 'r', 'b', 'n', 'p'];
@@ -470,7 +470,7 @@ function tickClocks() {
   set('clkTop', oppC); set('clkBot', vc);
 }
 setInterval(tickClocks, 100);
-
+ 
 // ------------------------------------------------------------ panneau latéral
 function renderChip() {
   const el = $('meChip'); if (!S.me) return;
@@ -605,6 +605,10 @@ function renderSide0() {
       <div class="card"><h3>${modeName(S.queue ? S.queue.mode : S.mode)}</h3>${S.queue ? '' : modeBtns(S.mode)}${S.queue
         ? `<div class="spin"></div><div style="text-align:center">Recherche d'un adversaire…<div class="muted small">Écart Elo accepté : ±${S.queue.range} · ${S.queue.waited}s</div></div><button class="btn danger" style="width:100%;margin-top:14px" id="qLeave">Annuler</button>`
         : `<div class="muted small" style="margin-bottom:12px">Tu es associé à un joueur de ton niveau. Cadence ${MODES[S.mode].c}, classée.</div><button class="btn primary" style="width:100%" id="qJoin" ${S.connected ? '' : 'disabled'}>Trouver une partie</button>`}</div>
+      <div class="card"><h3>🎓 Entraînement</h3>
+        <div class="muted small" style="margin-bottom:8px">Le bot joue à ton niveau (il commence au minimum), le coach te dit à chaque coup si c'est bien ou nul et pourquoi, et ton Elo d'entraînement est mis à jour après chaque partie. Il ne change que dans ce mode.</div>
+        ${(() => { const T = trainGet(); return `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span>Niveau estimé</span><b>${T.n ? T.elo + ' Elo' : 'à déterminer'}</b></div>${T.n < 3 ? `<div class="muted small" style="margin-bottom:8px">Calibration : ${T.n}/3 parties</div>` : `<div class="muted small" style="margin-bottom:8px">${T.n} parties · le bot joue ~${trainOpp()} Elo</div>`}`; })()}
+        <button class="btn primary" style="width:100%" id="trainGo">🎓 Commencer l'entraînement</button></div>
       <div class="card"><h3>🤖 Jouer contre l'ordinateur</h3>
         <div class="muted small" style="margin-bottom:8px">Choisis le niveau du bot et le mode de jeu. Pas de classement, pas d'attente.</div>
         ${modeBtns(S.mode)}
@@ -642,6 +646,7 @@ function renderSide0() {
   side.querySelectorAll('[data-botcol]').forEach((b) => b.onclick = () => { S.botCol = b.dataset.botcol; try { localStorage.setItem('sc_botcol', S.botCol); } catch (e) {} renderSide(); });
   if ($('botFreeBtn')) $('botFreeBtn').onclick = () => { S.botFree = !S.botFree; try { localStorage.setItem('sc_botfree', S.botFree ? '1' : '0'); } catch (e) { /* ok */ } renderSide(); };
   if ($('botGo')) $('botGo').onclick = () => startBot();
+  if ($('trainGo')) $('trainGo').onclick = () => startBot({ train: true });
   if ($('rvOpen')) $('rvOpen').onclick = () => startReview(S.game);
   side.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { S.mode = b.dataset.mode; try { localStorage.setItem('sc_mode', S.mode); } catch (e) {} renderSide(); });
   side.querySelectorAll('[data-spec]').forEach((b) => b.onclick = () => send({ t: 'spectate', id: Number(b.dataset.spec) }));
@@ -686,6 +691,111 @@ function randomFen() { // même disposition mélangée pour les deux camps (1 ro
   return undefined;
 }
 function botClock(color) { const g = S.game; if (!g || g.botFree) return; const now = Date.now(); if (g.plies >= 2) g.clocks[color] = Math.max(0, g.clocks[color] - (now - g.clocksAt)); g.clocksAt = now; }
+// ------------------------------------------------------------ mode entraînement (coach Stockfish + Elo estimé)
+const PN = { p: 'pion', n: 'cavalier', b: 'fou', r: 'tour', q: 'dame', k: 'roi' }, PV = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const TR_PTS = [[30, 300], [50, 500], [65, 800], [75, 1100], [82, 1400], [88, 1800], [93, 2200], [97, 2700]];
+const accToElo = (a) => { if (a <= TR_PTS[0][0]) return TR_PTS[0][1]; for (let i = 1; i < TR_PTS.length; i++) if (a <= TR_PTS[i][0]) { const [x0, y0] = TR_PTS[i - 1], [x1, y1] = TR_PTS[i]; return y0 + (y1 - y0) * (a - x0) / (x1 - x0); } return 2800; };
+const moveAcc = (loss) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1668));
+const trKey = () => 'sc_train_' + ((S.me && S.me.pseudo) || '');
+function trainGet() { try { const o = JSON.parse(lsGet(trKey()) || 'null'); if (o && typeof o.elo === 'number') return o; } catch (e) { /* ok */ } return { elo: 400, n: 0 }; }
+function trainSave(T) { try { localStorage.setItem(trKey(), JSON.stringify(T)); } catch (e) { /* ok */ } }
+function trainOpp() { const T = trainGet(); return T.n === 0 ? 400 : Math.max(400, Math.min(2800, Math.round(T.elo / 50) * 50)); }
+function trainUpdate(g, res) {
+  const T = trainGet(); const mineW = g.color === 'w'; const sc = res === '1/2-1/2' ? 0.5 : ((res === '1-0') === mineW ? 1 : 0);
+  const E = 1 / (1 + Math.pow(10, (g.botElo - T.elo) / 400)); const K = T.n < 3 ? 90 : T.n < 8 ? 50 : 28;
+  let elo = T.elo + K * (sc - E); const accs = (g.coach || []).filter((c) => c.acc != null).map((c) => c.acc); let acc = null;
+  if (accs.length >= 4) { acc = accs.reduce((x, y) => x + y, 0) / accs.length; const w = T.n < 3 ? 0.5 : 0.25; elo = elo * (1 - w) + accToElo(acc) * w; }
+  elo = Math.round(Math.max(100, Math.min(3000, elo))); const old = T.elo; T.elo = elo; T.n++; trainSave(T);
+  return { old, elo, acc, n: T.n };
+}
+const COACH = { w: null, ready: false, fail: false, q: [], cur: null };
+function coachPump() {
+  if (COACH.cur || !COACH.q.length) return;
+  if (COACH.fail) { const q = COACH.q.splice(0); q.forEach((it) => it.cb(null)); return; }
+  if (!COACH.ready) return;
+  const it = COACH.q.shift(); COACH.cur = it; it.last = null;
+  it.timer = setTimeout(() => { if (COACH.cur === it) { COACH.cur = null; it.cb(it.last !== null ? { cp: it.last, best: null } : null); coachPump(); } }, 6000);
+  COACH.w.postMessage('position fen ' + it.fen); COACH.w.postMessage('go movetime 450');
+}
+function coachEngine() {
+  if (COACH.w || COACH.fail) return;
+  try {
+    COACH.w = new Worker(URL.createObjectURL(new Blob([`importScripts(${JSON.stringify(SF_URL)});`], { type: 'text/javascript' })));
+    COACH.w.onerror = () => { COACH.fail = true; COACH.w = null; if (COACH.cur) { const c = COACH.cur; COACH.cur = null; clearTimeout(c.timer); c.cb(null); } coachPump(); };
+    COACH.w.onmessage = (e) => {
+      const l = String(e.data);
+      if (l === 'uciok') COACH.w.postMessage('isready');
+      else if (l === 'readyok') { COACH.ready = true; coachPump(); }
+      else if (l.startsWith('info') && COACH.cur) {
+        const d = /depth (\d+)/.exec(l), m = /score (cp|mate) (-?\d+)/.exec(l);
+        if (m && d && !/lowerbound|upperbound/.test(l)) { const v = Number(m[2]); const turn = COACH.cur.fen.split(' ')[1]; COACH.cur.last = (m[1] === 'mate' ? (v > 0 ? 3000 - Math.abs(v) * 10 : -3000 + Math.abs(v) * 10) : v) * (turn === 'w' ? 1 : -1); }
+      } else if (l.startsWith('bestmove') && COACH.cur) { const c = COACH.cur; COACH.cur = null; clearTimeout(c.timer); c.cb({ cp: c.last === null ? 0 : c.last, best: l.split(' ')[1] || null }); coachPump(); }
+    };
+    COACH.w.postMessage('uci');
+  } catch (e) { COACH.fail = true; }
+}
+function coachAsk(fen, cb) {
+  try {
+    const c = new Chess(fen);
+    if (c.isCheckmate()) { cb({ cp: c.turn() === 'w' ? -3000 : 3000, best: null }); return; }
+    if (c.isDraw() || c.isStalemate() || c.isInsufficientMaterial()) { cb({ cp: 0, best: null }); return; }
+  } catch (e) { cb(null); return; }
+  coachEngine(); COACH.q.push({ fen, cb }); coachPump();
+}
+const uciSan = (fen, u) => { try { const c = new Chess(fen); const r = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); return r ? r.san : null; } catch (e) { return null; } };
+function coachExplain(mv, cls, X) {
+  const bad = cls === 'inac' || cls === 'mis' || cls === 'blu'; const out = [];
+  const bsan = X.best0 ? uciSan(mv.before, X.best0) : null; let bmv = null;
+  if (X.best0) { try { bmv = new Chess(mv.before).move({ from: X.best0.slice(0, 2), to: X.best0.slice(2, 4), promotion: X.best0[4] }); } catch (e) { bmv = null; } }
+  if (bad) {
+    if (X.cp1m <= -2900) out.push("Tu laisses l'adversaire te mettre échec et mat.");
+    else if (X.reply1) {
+      try {
+        const c = new Chess(mv.after); const rm = c.move({ from: X.reply1.slice(0, 2), to: X.reply1.slice(2, 4), promotion: X.reply1[4] });
+        if (rm && rm.captured && PV[rm.captured] >= 1) {
+          const recap = c.moves({ verbose: true }).some((m) => m.to === rm.to && m.captured);
+          if (!recap) out.push(rm.to === mv.to ? `Tu poses ton ${PN[mv.piece]} en ${mv.to} : il peut être pris et tu ne peux pas reprendre.` : `Ton ${PN[rm.captured]} en ${rm.to} n'est pas protégé : l'adversaire le prend gratuitement.`);
+          else if (PV[rm.captured] > PV[rm.piece]) out.push(`Échange défavorable : ton ${PN[rm.captured]} (${PV[rm.captured]}) peut être pris par un ${PN[rm.piece]} (${PV[rm.piece]}).`);
+        }
+      } catch (e) { /* ok */ }
+    }
+    if (!out.length && X.cp0m >= 2900 && bsan) out.push(`Tu avais un mat forcé avec ${bsan} !`);
+    else if (!out.length && bmv && bmv.captured && PV[bmv.captured] >= 3 && !mv.captured) out.push(`Tu pouvais gagner un ${PN[bmv.captured]} avec ${bsan}.`);
+    if (mv.piece === 'q' && mv.before.split(' ').pop() <= 7) out.push('Sortir la dame trop tôt la rend facile à attaquer : développe d\'abord cavaliers et fous.');
+    if (mv.piece === 'k' && !/O/.test(mv.san) && Number(mv.before.split(' ').pop()) < 15) out.push('Ton roi se promène trop tôt : roque pour le mettre à l\'abri.');
+    if (bsan && bsan !== mv.san && !out.some((t) => t.includes(bsan))) out.push(`Meilleur coup : ${bsan}.`);
+  } else if (cls === 'best') {
+    if (/#/.test(mv.san)) out.push('Échec et mat, bravo !');
+    else if (mv.captured) out.push(`Tu gagnes un ${PN[mv.captured]} proprement.`);
+    else if (/O/.test(mv.san)) out.push('Roque : ton roi est en sécurité et ta tour entre en jeu.');
+    else if (/\+/.test(mv.san)) out.push('Un échec bien placé qui garde l\'initiative.');
+    else if (mv.promotion) out.push('Promotion : excellent !');
+    else out.push('C\'est le coup préféré de Stockfish.');
+  } else if (cls === 'exc') out.push('Très bon coup, presque le meilleur.' + (bsan && bsan !== mv.san ? ` (Stockfish préférait ${bsan}.)` : ''));
+  else out.push('Coup correct.' + (bsan && bsan !== mv.san ? ` Stockfish préférait ${bsan}.` : ''));
+  return out.join(' ');
+}
+function coachJudge(g, mv, ply) {
+  const id = g.botId; let A, B, got = 0;
+  const fin = () => {
+    if (++got < 2) return;
+    if (!S.game || S.game.botId !== id || S.game.sans[ply - 1] !== mv.san) return;
+    if (!A || !B) { g.coachOff = true; renderSide(); return; }
+    const cp0m = mv.color === 'w' ? A.cp : -A.cp, cp1m = mv.color === 'w' ? B.cp : -B.cp;
+    const uci = mv.from + mv.to + (mv.promotion || ''); const isBest = A.best === uci || /#/.test(mv.san);
+    const loss = isBest ? 0 : Math.max(0, wpct(cp0m) - wpct(cp1m)); const cls = rvClassify(loss, isBest);
+    const txt = coachExplain(mv, cls, { best0: A.best, reply1: B.best, cp0m, cp1m });
+    g.coach.push({ ply, san: mv.san, cls, loss, acc: moveAcc(loss), txt, best: A.best }); g.coach.sort((x, y) => x.ply - y.ply);
+    g.hint = null; renderSide();
+  };
+  coachAsk(mv.before, (r) => { A = r; fin(); }); coachAsk(mv.after, (r) => { B = r; fin(); });
+}
+function coachHint(g) {
+  const fen = S.chess.fen(); const h = g.hint && g.hint.fen === fen ? g.hint : (g.hint = { fen, best: null, stage: 0, wait: true });
+  const show = () => { h.stage = Math.min(2, h.stage + 1); if (h.stage === 2 && h.best) { S.engArrow = { f: h.best.slice(0, 2), t: h.best.slice(2, 4) }; renderMarks(); } g.hints = (g.hints || 0) + 1; renderSide(); };
+  if (h.best) { show(); return; }
+  coachAsk(fen, (r) => { if (!r || !r.best || !S.game || S.game.botId !== g.botId || S.chess.fen() !== fen) { toast('Indice indisponible pour le moment.'); return; } h.best = r.best; h.wait = false; show(); });
+}
 const BOT = { w: null, ready: false, fail: false, want: null, timer: 0, gid: 0 };
 function botParams(elo) { // niveau Stockfish approximatif + temps de réflexion + part de coups « ratés » pour les bas niveaux
   const skill = elo < 1300 ? 0 : Math.max(0, Math.min(20, Math.round((elo - 1300) / 95)));
@@ -741,7 +851,7 @@ function botApply(uci, gid) {
   let r; try { r = S.chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }); } catch (e) { r = null; }
   if (!r) { const m = botRandomMove(); if (m) { try { r = S.chess.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] }); uci = m; } catch (e) { r = null; } } }
   if (!r) return;
-  botClock(r.color); g.sans.push(r.san); g.plies++; g.last = { from: r.from, to: r.to }; S.sel = null; S.legal = [];
+  S.engArrow = null; if (g.hint) g.hint = null; botClock(r.color); g.sans.push(r.san); g.plies++; g.last = { from: r.from, to: r.to }; S.sel = null; S.legal = [];
   S.anim = mkAnim(r.from, r.to);
   if (/x/.test(r.san)) sCapture(); else sMove(); if (/[+#]/.test(r.san)) sCheck();
   send({ t: 'bot_move', from: r.from, to: r.to, promotion: r.promotion });
@@ -749,7 +859,7 @@ function botApply(uci, gid) {
   if (!botEnd() && S.pre) firePre();
 }
 function botSync() { const g = S.game; if (g && g.bot && !g.over) send({ t: 'bot_start', id: g.srvId, elo: g.botElo, color: g.color, moves: g.sans, startFen: g.startFen, bmode: g.bmode, free: g.botFree }); }
-function botPlayed(r) { const g = S.game; botClock(r.color); send({ t: 'bot_move', from: r.from, to: r.to, promotion: r.promotion }); g.sans.push(r.san); g.plies++; if (/[+#]/.test(r.san)) sCheck(); renderBars(); renderSide(); if (!botEnd()) botThink(); }
+function botPlayed(r) { const g = S.game; S.engArrow = null; if (g.train) { g.hint = null; const h = S.chess.history({ verbose: true }); const mv = h[h.length - 1]; if (mv && mv.before) coachJudge(g, mv, g.sans.length + 1); } botClock(r.color); send({ t: 'bot_move', from: r.from, to: r.to, promotion: r.promotion }); g.sans.push(r.san); g.plies++; if (/[+#]/.test(r.san)) sCheck(); renderBars(); renderSide(); if (!botEnd()) botThink(); }
 function botEnd() {
   const g = S.game; const c = S.chess; if (!g || !g.bot || g.over) return !!(g && g.over);
   let res = null, why = '';
@@ -765,37 +875,54 @@ function botFinish(res, why) {
   const g = S.game; if (g.over) return; send({ t: 'bot_end', result: res, reason: why }); g.over = { result: res, reason: why, bot: true }; S.pre = null; S.sel = null; S.legal = []; clearTimeout(BOT.timer); BOT.want = null;
   const mineW = g.color === 'w'; const win = res !== '1/2-1/2' && (res === '1-0') === mineW;
   const title = res === '1/2-1/2' ? 'Match nul' : win ? 'Victoire !' : 'Défaite'; const cls = res === '1/2-1/2' ? 'warn' : win ? 'pos' : 'neg';
+  let trainTxt = '<div class="muted small" style="margin-top:12px">Partie non classée : ton Elo ne change pas.</div>';
+  if (g.train) { const u = trainUpdate(g, res); const d = u.elo - u.old; trainTxt = `<div style="margin-top:14px">🎓 Niveau estimé : <b>${u.old}</b> → <b class="${d >= 0 ? 'pos' : 'neg'}">${u.elo} Elo</b> (${d >= 0 ? '+' : ''}${d})</div><div class="muted small" style="margin-top:6px">${u.acc !== null ? 'Précision de la partie : ' + Math.round(u.acc) + ' %' : 'Partie trop courte pour mesurer ta précision'}${u.n < 3 ? ' · calibration ' + u.n + '/3 : l\'estimation se précise à chaque partie' : ''}</div><div class="muted small">Cet Elo ne change que dans le mode Entraînement.</div>`; }
   renderAll(); if (res !== '1/2-1/2') sEnd(win);
-  $('overlay').innerHTML = `<div class="modal"><div class="box"><h2 class="${cls}">${title}</h2><div class="muted">${esc(why)} · contre l'ordinateur (${g.botElo} Elo)</div><div class="muted small" style="margin-top:12px">Partie non classée : ton Elo ne change pas.</div>
+  $('overlay').innerHTML = `<div class="modal"><div class="box"><h2 class="${cls}">${title}</h2><div class="muted">${esc(why)} · contre l'ordinateur (${g.botElo} Elo)</div>${trainTxt}
     <div class="row" style="margin-top:20px;justify-content:center"><button class="btn primary" id="botAgain">Rejouer</button><button class="btn" id="rvBtn">📊 Bilan</button><button class="btn" id="closeR">Fermer</button></div></div></div>`;
   $('rvBtn').onclick = () => { $('overlay').innerHTML = ''; startReview(g); };
-  $('botAgain').onclick = () => { $('overlay').innerHTML = ''; startBot(); };
+  $('botAgain').onclick = () => { $('overlay').innerHTML = ''; startBot({ train: !!g.train }); };
   $('closeR').onclick = () => { $('overlay').innerHTML = ''; };
 }
-function startBot() {
-  const elo = S.botElo; const col = S.botCol === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : S.botCol;
-  const bmode = S.mode; const sf = bmode === 'random' ? randomFen() : undefined; const ms = S.botFree ? 0 : MODE_MS[bmode] || 600000;
+function startBot(o) {
+  const train = !!(o && o.train); const free = train || S.botFree;
+  const elo = train ? trainOpp() : S.botElo; const col = train ? (Math.random() < 0.5 ? 'w' : 'b') : S.botCol === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : S.botCol;
+  const bmode = train ? 'rapid' : S.mode; const sf = bmode === 'random' ? randomFen() : undefined; const ms = free ? 0 : MODE_MS[bmode] || 600000;
   S.chess = sf ? new Chess(sf) : new Chess(); S.queue = null; S.outgoing = null; S.pre = null; S.marks = { sq: {}, ar: [] };
   const me = { pseudo: S.me ? S.me.pseudo : 'Toi', elo: S.me ? S.me.elo : 1000 }, bot = { pseudo: 'Ordinateur', elo };
-  S.game = { id: 'bot', botId: Date.now(), bot: true, botElo: elo, color: col, mode: 'bot', bmode, botFree: S.botFree, startFen: sf, white: col === 'w' ? me : bot, black: col === 'w' ? bot : me, plies: 0, sans: [], over: null, last: null, clocks: { w: ms, b: ms }, clocksAt: Date.now() };
+  S.game = { id: 'bot', botId: Date.now(), bot: true, botElo: elo, color: col, mode: 'bot', bmode, botFree: free, train, coach: [], hints: 0, hint: null, startFen: sf, white: col === 'w' ? me : bot, black: col === 'w' ? bot : me, plies: 0, sans: [], over: null, last: null, clocks: { w: ms, b: ms }, clocksAt: Date.now() };
   S.flip = col === 'b'; S.sel = null; S.legal = []; S.pendingMove = false; S.chatP = []; S.chatS = [];
-  $('overlay').innerHTML = ''; renderBanner(); renderAll(); sMove();
+  S.engArrow = null; $('overlay').innerHTML = ''; renderBanner(); renderAll(); sMove();
+  if (train) coachEngine();
   botSync();
   if (col === 'b') botThink();
+}
+function coachCard(g) {
+  const T = trainGet(); const last = g.coach[g.coach.length - 1]; const cnt = (k) => g.coach.filter((c) => c.cls === k).length;
+  let v;
+  if (g.coachOff) v = '<div class="muted small">Le coach n\'est pas disponible (moteur Stockfish non chargé). Tu peux quand même jouer.</div>';
+  else if (!last) v = `<div class="muted small">${g.coach.length === 0 && g.sans.length ? 'Le coach analyse ton coup…' : 'Joue ton premier coup : le coach te dira si c\'est bien.'}</div>`;
+  else { const C = RV_CLS[last.cls]; v = `<div class="row" style="gap:8px;align-items:flex-start"><span style="background:${C.col};color:#111;border-radius:6px;padding:2px 8px;font-weight:700;white-space:nowrap">${C.sym} ${C.n}</span><div><b>${esc(last.san)}</b><div class="small" style="margin-top:3px">${esc(last.txt)}</div></div></div>`; }
+  const hint = g.hint && g.hint.stage >= 1 && g.hint.best ? `<div class="small" style="margin-top:8px;color:var(--accent)">💡 ${g.hint.stage === 1 ? 'Idée : cherche un bon coup avec ton ' + PN[(S.chess.get(g.hint.best.slice(0, 2)) || { type: 'p' }).type] + '.' : 'Voici le meilleur coup (flèche sur l\'échiquier).'}</div>` : '';
+  const canHint = !g.coachOff && !g.over && S.chess.turn() === g.color;
+  return `<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>🎓 Coach</b><span class="muted small">Niveau estimé : <b>${T.n ? T.elo + ' Elo' : 'à déterminer'}</b></span></div>${v}${hint}
+    <div class="muted small" style="margin-top:8px">★ ${cnt('best')} · ✓ ${cnt('exc')} · • ${cnt('good')} · ?! ${cnt('inac')} · ? ${cnt('mis')} · ?? ${cnt('blu')}</div>
+    <button class="btn sm" id="hintBtn" style="margin-top:8px" ${canHint ? '' : 'disabled style="opacity:.5;margin-top:8px"'}>💡 Indice${g.hint && g.hint.stage === 1 ? ' (montrer le coup)' : ''}</button></div>`;
 }
 function renderBotPanel(side) {
   const g = S.game; const sans = g.sans || [];
   let rows = '';
   for (let i = 0; i < sans.length; i += 2) rows += `<span class="no">${i / 2 + 1}.</span><span class="m ${i === sans.length - 1 ? 'cur' : ''}">${esc(sans[i])}</span><span class="m ${i + 1 === sans.length - 1 ? 'cur' : ''}">${sans[i + 1] ? esc(sans[i + 1]) : ''}</span>`;
   const canUndo = g.plies >= 1 && S.chess.turn() === g.color && g.plies >= (g.color === 'w' ? 2 : 3);
-  side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">Contre l'ordinateur</button></div><div class="pane">
-    <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)}</b><span class="muted small">contre</span><b>${esc(g.black.pseudo)}</b></div><div class="muted small" style="text-align:center;margin-top:4px">🤖 Niveau ${g.botElo} Elo · ${g.botFree ? 'sans horloge' : modeName(g.bmode)} · non classée</div></div>
+  side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">${g.train ? '🎓 Entraînement' : "Contre l'ordinateur"}</button></div><div class="pane">
+    <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)}</b><span class="muted small">contre</span><b>${esc(g.black.pseudo)}</b></div><div class="muted small" style="text-align:center;margin-top:4px">🤖 Niveau ${g.botElo} Elo · ${g.train ? 'coach actif' : g.botFree ? 'sans horloge' : modeName(g.bmode)} · non classée</div></div>${g.train ? coachCard(g) : ''}
     <div class="card" style="max-height:200px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
     <div class="row" style="flex-wrap:wrap"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="undoBtn" ${canUndo ? '' : 'disabled style="opacity:.5"'}>↩ Reprendre mon coup</button><button class="btn danger" id="resBtn">Abandonner</button></div></div>`;
   const mc = $('movesCard'); if (mc) mc.scrollTop = mc.scrollHeight;
   $('flipBtn').onclick = () => { S.flip = !S.flip; renderBoard(); renderBars(); };
+  if ($('hintBtn')) $('hintBtn').onclick = () => coachHint(g);
   $('undoBtn').onclick = () => {
-    if (!canUndo) return; send({ t: 'bot_undo' }); S.chess.undo(); S.chess.undo(); g.sans.splice(-2); g.plies -= 2;
+    if (!canUndo) return; send({ t: 'bot_undo' }); S.chess.undo(); S.chess.undo(); g.sans.splice(-2); g.plies -= 2; S.engArrow = null; if (g.train) { g.coach = g.coach.filter((c) => c.ply <= g.sans.length); g.hint = null; }
     const h = S.chess.history({ verbose: true }); g.last = h.length ? { from: h[h.length - 1].from, to: h[h.length - 1].to } : null; S.sel = null; S.legal = []; S.pre = null; g.clocksAt = Date.now(); renderAll();
   };
   $('resBtn').onclick = () => { if (Date.now() - resignArmed < 3000) { resignArmed = 0; botFinish(g.color === 'w' ? '0-1' : '1-0', 'Abandon'); } else { resignArmed = Date.now(); $('resBtn').textContent = 'Confirmer ?'; setTimeout(() => { if ($('resBtn') && Date.now() - resignArmed >= 2900) $('resBtn').textContent = 'Abandonner'; }, 3000); } };
@@ -948,7 +1075,7 @@ function renderBanner() {
 let toastT = 0;
 function toast(msg) { const old = document.querySelector('.toast'); if (old) old.remove(); const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), 3500); }
 function renderAll() { renderBoard(); renderBars(); renderSide(); }
-
+ 
 // ------------------------------------------------------------ démarrage
 function start() {
   $('loginView').classList.add('hidden'); $('mainView').classList.remove('hidden');
@@ -964,3 +1091,4 @@ function start() {
   if (S.session) start(); else showLogin('');
 })();
 window.__S = S; // pour les tests
+ 
