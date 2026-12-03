@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sovereign Chess</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♞</text></svg>">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=6">
 <script src="config.js"></script>
 </head>
 <body>
@@ -34,7 +34,7 @@
 <main id="mainView" class="hidden">
   <section class="boardwrap">
     <div class="pbar" id="topBar"></div>
-    <div class="board" id="board"></div>
+    <div class="bwrap"><div class="evalbar hidden" id="evalbar" title="Barre d'avantage (analyse Stockfish)"><div class="eb-w" id="evw"></div><span class="evt" id="evt"></span></div><div class="board" id="board"></div><svg id="marks" class="marks" viewBox="0 0 8 8"></svg></div>
     <div class="pbar" id="botBar"></div>
     <div class="small muted" id="hint" style="margin-top:6px;min-height:20px"></div>
   </section>
@@ -43,7 +43,7 @@
 
 <div id="overlay"></div>
 
-<div class="small muted" style="text-align:center;padding:6px 10px 22px;font-size:11px">Pièces « cburnett » par Colin M. L. Burnett (GPLv2+ / BSD / GFDL), via lichess.org</div>
-<script type="module" src="app.js?v=4"></script>
+<div class="small muted" style="text-align:center;padding:6px 10px 22px;font-size:11px">Pièces « cburnett » par Colin M. L. Burnett (GPLv2+ / BSD / GFDL), via lichess.org · Analyse : Stockfish.js (GPLv3)</div>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>
