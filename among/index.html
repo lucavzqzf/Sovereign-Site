@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Among CFPT</title>
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <div id="login">
+    <form id="loginForm">
+      <h1>Among CFPT</h1>
+      <input id="pseudo" placeholder="Pseudo Sovereign" autocomplete="username" required>
+      <input id="pass" type="password" placeholder="Mot de passe" autocomplete="current-password" required>
+      <button type="submit" id="loginBtn">Se connecter</button>
+      <a href="#" id="toggle">Pas de compte ? En créer un</a>
+      <p id="msg"></p>
+    </form>
+  </div>
+  <div id="game" hidden>
+    <div id="hud"><span id="who"></span> <button id="logout">Déconnexion</button></div>
+    <canvas id="cv" width="800" height="500"></canvas>
+    <p class="hint">Déplace-toi avec W A S D (ou les flèches)</p>
+  </div>
+  <script src="config.js?v=1"></script>
+  <script src="app.js?v=1"></script>
+</body>
+</html>
