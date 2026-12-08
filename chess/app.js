@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 document.body.insertAdjacentHTML('afterbegin', SPRITE);
 const glyph = (t, c) => `<svg class="pc ${c}" viewBox="0 0 45 45"><use href="#p${c}${t}"/></svg>`;
- 
+
 // ------------------------------------------------------------ état
 const MODES = { bullet: { ic: '🚀', n: 'Bullet', t: '1 min', c: '1+0' }, blitz: { ic: '⚡', n: 'Blitz', t: '3 min', c: '3+0' }, rapid: { ic: '⏱', n: 'Rapide', t: '10 min', c: '10+0' }, random: { ic: '🎲', n: 'Aléatoire', t: '10 min', c: '10+0' } };
 const modeName = (k) => { if (k === 'bot') return '🤖 Contre l\'ordinateur'; const x = MODES[k] || MODES.rapid; return `${x.ic} ${x.n} · ${x.t}`; };
@@ -16,10 +16,10 @@ const modeBtns = (cur) => `<div class="modes">${Object.keys(MODES).map((k) => `<
 const S = {
   me: null, session: null, ws: null, game: null, chess: new Chess(), sel: null, legal: [], drag: null,
   flip: false, tab: 'play', queue: null, incoming: [], outgoing: null, online: null,
-  lb: null, hist: null, games: null, chatP: [], chatS: [], draft: { p: '', s: '' }, histWho: null, evalOn: true, mode: getMode(), bestOn: lsGet('sc_best') === '1', engArrow: null, rev: null, botElo: Number(lsGet('sc_botelo')) || 1400, botFree: lsGet('sc_botfree') === '1', botCol: lsGet('sc_botcol') || 'r', pre: null, marks: { sq: {}, ar: [] }, mk: null, pendingMove: false, retry: 0, sound: true, drawIn: false, drawOut: false, connected: false,
+  lb: null, hist: null, games: null, chatP: [], chatS: [], draft: { p: '', s: '' }, histWho: null, evalOn: true, mode: getMode(), bestOn: lsGet('sc_best') === '1', engArrow: null, rev: null, botElo: Number(lsGet('sc_botelo')) || 1400, botFree: lsGet('sc_botfree') === '1', playSec: ['online', 'bot', 'train'].includes(lsGet('sc_playsec')) ? lsGet('sc_playsec') : 'online', botCol: lsGet('sc_botcol') || 'r', pre: null, marks: { sq: {}, ar: [] }, mk: null, pendingMove: false, retry: 0, sound: true, drawIn: false, drawOut: false, connected: false,
 };
 try { S.sound = localStorage.getItem('sc_sound') !== '0'; S.evalOn = localStorage.getItem('sc_eval') !== '0'; } catch (e) { /* ok */ }
- 
+
 // ------------------------------------------------------------ thème & son
 function setTheme(t) { document.documentElement.dataset.theme = t; try { localStorage.setItem('sc_theme', t); } catch (e) { /* ok */ } document.querySelectorAll('#themeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.th === t)); }
 try { setTheme(localStorage.getItem('sc_theme') || 'sov'); } catch (e) { setTheme('sov'); }
@@ -87,7 +87,7 @@ const sMove = () => beep(320, 0.07, 0.1, 'triangle');
 const sCapture = () => { beep(220, 0.09, 0.14, 'square'); };
 const sCheck = () => { beep(520, 0.12, 0.09); };
 const sEnd = (win) => { beep(win ? 660 : 200, 0.25, 0.12); setTimeout(() => beep(win ? 880 : 150, 0.3, 0.12), 180); };
- 
+
 // ------------------------------------------------------------ comptes (Supabase, clé publique)
 async function rpc(name, args) {
   const res = await fetch(`${CFG.supabaseUrl}/rest/v1/rpc/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.anonKey }, body: JSON.stringify(args) });
@@ -109,7 +109,7 @@ function hydrateAvatars() {
     if (img) { el.style.backgroundImage = `url(${img})`; el.textContent = ''; }
   });
 }
- 
+
 // ------------------------------------------------------------ session
 function tokenValid(t) { const e = parseInt(String(t || '').split('.')[0], 10); return e && e > Date.now() / 1000 + 60; }
 function saveSession(s) { S.session = s; try { localStorage.setItem('sc_session', JSON.stringify(s)); } catch (e) { /* ok */ } }
@@ -134,7 +134,7 @@ $('loginForm').onsubmit = async (e) => {
   } catch (err) { $('lerr').textContent = 'Impossible de joindre le serveur de comptes.'; }
   $('lbtn').disabled = false;
 };
- 
+
 // ------------------------------------------------------------ réseau
 function setStatus(on, txt) { $('dotc').classList.toggle('on', on); $('statusTxt').textContent = txt; }
 function send(o) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(o)); }
@@ -155,7 +155,7 @@ function connect() {
 }
 setInterval(() => send({ t: 'ping' }), 20000);
 setInterval(() => { if (S.connected && S.tab === 'watch' && !(S.game && !S.game.over)) send({ t: 'games_list' }); }, 6000);
- 
+
 function handle(m) {
   switch (m.t) {
     case 'auth_ok': S.me = m.me; S.connected = true; S.retry = 0; setStatus(true, 'En ligne'); renderChip(); $('loginView').classList.add('hidden'); $('mainView').classList.remove('hidden'); renderAll(); if (S.tab === 'rank') send({ t: 'leaderboard' });  botSync(); break;
@@ -188,7 +188,7 @@ function handle(m) {
     default: break;
   }
 }
- 
+
 // ------------------------------------------------------------ partie
 function startGame(m) {
   S.chess.load(m.fen);
@@ -260,7 +260,7 @@ function showResult(m) {
   $('again').onclick = () => { $('overlay').innerHTML = ''; send({ t: 'queue_join', mode: S.mode }); };
   $('closeR').onclick = () => { $('overlay').innerHTML = ''; };
 }
- 
+
 // ------------------------------------------------------------ plateau
 const files = 'abcdefgh';
 function sqName(c, r) { return files[c] + (8 - r); } // c,r = colonne/ligne en FEN (r=0 en haut = rang 8)
@@ -422,7 +422,7 @@ function askPromotion(from, to, anim) {
   const bk = document.createElement('div'); bk.style.cssText = 'position:fixed;inset:0;z-index:25'; bk.onclick = () => { box.remove(); bk.remove(); S.sel = null; S.legal = []; renderBoard(); };
   document.body.appendChild(bk); document.body.appendChild(box);
 }
- 
+
 // ------------------------------------------------------------ barres joueurs + horloges
 const fmt = (ms) => { ms = Math.max(0, ms); if (ms < 20000) return (ms / 1000).toFixed(1); const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const ORDER = ['q', 'r', 'b', 'n', 'p'];
@@ -471,7 +471,7 @@ function tickClocks() {
   set('clkTop', oppC); set('clkBot', vc);
 }
 setInterval(tickClocks, 100);
- 
+
 // ------------------------------------------------------------ panneau latéral
 function renderChip() {
   const el = $('meChip'); if (!S.me) return;
@@ -602,8 +602,8 @@ function renderSpecPanel(side) {
   for (let i = 0; i < sans.length; i += 2) rows += `<span class="no">${i / 2 + 1}.</span><span class="m ${i === sans.length - 1 ? 'cur' : ''}">${esc(sans[i])}</span><span class="m ${i + 1 === sans.length - 1 ? 'cur' : ''}">${sans[i + 1] ? esc(sans[i + 1]) : ''}</span>`;
   side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">👁 Tu regardes · ${g.specs || 1} spectateur${(g.specs || 1) > 1 ? 's' : ''}</button></div><div class="pane">
     <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)} <span class="muted small">${g.white.elo}</span></b><span class="muted small">contre</span><b>${esc(g.black.pseudo)} <span class="muted small">${g.black.elo}</span></b></div></div>
+    <div class="row acts"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="evTog">📊 Avantage : ${S.evalOn ? 'oui' : 'non'}</button><button class="btn" id="bestTog">🎯 Meilleur coup : ${S.bestOn ? 'oui' : 'non'}</button><button class="btn danger" id="specLeave">Quitter</button></div>
     <div class="card" style="max-height:140px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
-    <div class="row" style="margin-bottom:14px"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="evTog">📊 Avantage : ${S.evalOn ? 'oui' : 'non'}</button><button class="btn" id="bestTog">🎯 Meilleur coup : ${S.bestOn ? 'oui' : 'non'}</button><button class="btn danger" id="specLeave">Quitter</button></div>
     ${chatBox('p', 'Discussion des joueurs', false)}
     ${chatBox('s', 'Discussion des spectateurs', true)}</div>`;
   const mc = $('movesCard'); if (mc) mc.scrollTop = mc.scrollHeight;
@@ -621,15 +621,19 @@ function renderSide0() {
   let body = '';
   if (S.tab === 'play') {
     const me = S.me || { elo: 1000, games: 0, wins: 0, losses: 0, draws: 0, rank: '-' };
-    body = `${S.game && S.game.over && !S.game.rev && (S.game.sans || []).length >= 2 ? '<div class="card"><h3>Partie terminée</h3><button class="btn primary" style="width:100%" id="rvOpen">📊 Bilan de la partie</button></div>' : ''}<div class="card"><h3>Ton niveau</h3><div class="big">${me.elo} <span class="muted small" style="font-weight:400">Elo · rang #${me.rank ?? '-'}</span></div>
-      <div class="stats"><div><b>${me.games}</b><span>Parties</span></div><div><b class="pos">${me.wins}</b><span>Victoires</span></div><div><b>${me.draws}</b><span>Nulles</span></div><div><b class="neg">${me.losses}</b><span>Défaites</span></div></div></div>
+    const secNow = S.queue ? 'online' : S.playSec;
+    body = `${S.game && S.game.over && !S.game.rev && (S.game.sans || []).length >= 2 ? '<div class="card"><h3>Partie terminée</h3><button class="btn primary" style="width:100%" id="rvOpen">📊 Bilan de la partie</button></div>' : ''}<div class="card hero"><div class="row" style="justify-content:space-between"><div><span class="big">${me.elo}</span> <span class="muted small">Elo · rang #${me.rank ?? '-'}</span></div><div class="vnd"><b class="pos">${me.wins}</b> V <b>${me.draws}</b> N <b class="neg">${me.losses}</b> D</div></div></div>
+      <div class="sections">${[['online', '🌐', 'En ligne'], ['bot', '🤖', 'Ordinateur'], ['train', '🎓', 'Entraînement']].map(([k, ic, n]) => `<button class="${secNow === k ? 'on' : ''}" data-sec="${k}"><span>${ic}</span>${n}</button>`).join('')}</div>
+${secNow === 'online' ? `
       <div class="card"><h3>${modeName(S.queue ? S.queue.mode : S.mode)}</h3>${S.queue ? '' : modeBtns(S.mode)}${S.queue
         ? `<div class="spin"></div><div style="text-align:center">Recherche d'un adversaire…<div class="muted small">Écart Elo accepté : ±${S.queue.range} · ${S.queue.waited}s</div></div><button class="btn danger" style="width:100%;margin-top:14px" id="qLeave">Annuler</button>`
-        : `<div class="muted small" style="margin-bottom:12px">Tu es associé à un joueur de ton niveau. Cadence ${MODES[S.mode].c}, classée.</div><button class="btn primary" style="width:100%" id="qJoin" ${S.connected ? '' : 'disabled'}>Trouver une partie</button>`}</div>
+        : `<div class="muted small" style="margin-bottom:12px">Tu es associé à un joueur de ton niveau. Cadence ${MODES[S.mode].c}, classée.</div><button class="btn primary" style="width:100%" id="qJoin" ${S.connected ? '' : 'disabled'}>Trouver une partie</button>`}</div>` : ''}
+${secNow === 'train' ? `
       <div class="card"><h3>🎓 Entraînement</h3>
         <div class="muted small" style="margin-bottom:8px">Le bot joue à ton niveau (il commence au minimum), le coach te dit à chaque coup si c'est bien ou nul et pourquoi, et ton Elo d'entraînement est mis à jour après chaque partie. Il ne change que dans ce mode.</div>
         ${(() => { const T = trainGet(); return `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span>Niveau estimé</span><b>${T.n ? T.elo + ' Elo' : 'à déterminer'}</b></div>${T.n < 3 ? `<div class="muted small" style="margin-bottom:8px">Calibration : ${T.n}/3 parties</div>` : `<div class="muted small" style="margin-bottom:8px">${T.n} parties · le bot joue ~${trainOpp()} Elo</div>`}`; })()}
-        <button class="btn primary" style="width:100%" id="trainGo">🎓 Commencer l'entraînement</button></div>
+        <button class="btn primary" style="width:100%" id="trainGo">🎓 Commencer l'entraînement</button></div>` : ''}
+${secNow === 'bot' ? `
       <div class="card"><h3>🤖 Jouer contre l'ordinateur</h3>
         <div class="muted small" style="margin-bottom:8px">Choisis le niveau du bot et le mode de jeu. Pas de classement, pas d'attente.</div>
         ${modeBtns(S.mode)}
@@ -638,7 +642,7 @@ function renderSide0() {
         <input type="range" id="botElo" min="400" max="3000" step="50" value="${S.botElo}" style="width:100%">
         <div class="row" style="justify-content:space-between;font-size:11px" ><span class="muted">Débutant</span><span class="muted">Maître</span></div>
         <div class="modes" style="grid-template-columns:repeat(3,1fr);margin:10px 0">${[['w', '⚪', 'Blancs'], ['b', '⚫', 'Noirs'], ['r', '🎲', 'Hasard']].map(([k, ic, n]) => `<button class="mode${S.botCol === k ? ' on' : ''}" data-botcol="${k}"><span class="mi">${ic}</span><b>${n}</b></button>`).join('')}</div>
-        <button class="btn primary" style="width:100%" id="botGo">Jouer contre l'ordinateur</button></div>
+        <button class="btn primary" style="width:100%" id="botGo">Jouer contre l'ordinateur</button></div>` : ''}
       <div class="muted small" style="text-align:center">${S.online ? `${S.online.n} joueur${S.online.n > 1 ? 's' : ''} en ligne · ${S.online.games} partie${S.online.games > 1 ? 's' : ''} en cours` : ''}</div>`;
   } else if (S.tab === 'watch') {
     body = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Parties en direct</b><button class="btn sm" id="gRefresh">↻ Actualiser</button></div>` +
@@ -668,6 +672,7 @@ function renderSide0() {
   if ($('botFreeBtn')) $('botFreeBtn').onclick = () => { S.botFree = !S.botFree; try { localStorage.setItem('sc_botfree', S.botFree ? '1' : '0'); } catch (e) { /* ok */ } renderSide(); };
   if ($('botGo')) $('botGo').onclick = () => startBot();
   if ($('trainGo')) $('trainGo').onclick = () => startBot({ train: true });
+  side.querySelectorAll('[data-sec]').forEach((b) => b.onclick = () => { S.playSec = b.dataset.sec; try { localStorage.setItem('sc_playsec', S.playSec); } catch (e) { /* ok */ } renderSide(); });
   if ($('rvOpen')) $('rvOpen').onclick = () => startReview(S.game);
   side.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { S.mode = b.dataset.mode; try { localStorage.setItem('sc_mode', S.mode); } catch (e) {} renderSide(); });
   side.querySelectorAll('[data-spec]').forEach((b) => b.onclick = () => send({ t: 'spectate', id: Number(b.dataset.spec) }));
@@ -689,8 +694,8 @@ function renderGamePanel(side) {
   side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">Partie en cours</button></div><div class="pane">
     <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)}</b><span class="muted small">contre</span><b>${esc(g.black.pseudo)}</b></div><div class="muted small" style="text-align:center;margin-top:4px">${modeName(g.mode)} · classée</div></div>
     ${S.drawIn ? `<div class="card" style="border-color:var(--warn)"><div style="margin-bottom:10px">Ton adversaire propose la nulle.</div><div class="row"><button class="btn sm primary" id="drAcc">Accepter</button><button class="btn sm" id="drDec">Refuser</button></div></div>` : ''}
+    <div class="row acts"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="drawBtn" ${(g.plies < 2 || S.drawOut) ? 'disabled style="opacity:.5"' : ''}>${S.drawOut ? 'Nulle proposée…' : '½ Proposer nulle'}</button><button class="btn danger" id="resBtn">${g.plies < 2 ? 'Annuler la partie' : 'Abandonner'}</button></div>
     <div class="card" style="max-height:150px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
-    <div class="row" style="flex-wrap:wrap"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="drawBtn" ${(g.plies < 2 || S.drawOut) ? 'disabled style="opacity:.5"' : ''}>${S.drawOut ? 'Nulle proposée…' : '½ Proposer nulle'}</button><button class="btn danger" id="resBtn">${g.plies < 2 ? 'Annuler la partie' : 'Abandonner'}</button></div>
     <div style="margin-top:14px">${chatBox('p', 'Discussion avec ton adversaire', true)}</div></div>`;
   const mc = $('movesCard'); if (mc) mc.scrollTop = mc.scrollHeight;
   $('flipBtn').onclick = () => { S.flip = !S.flip; renderBoard(); renderBars(); };
@@ -937,8 +942,8 @@ function renderBotPanel(side) {
   const canUndo = g.plies >= 1 && S.chess.turn() === g.color && g.plies >= (g.color === 'w' ? 2 : 3);
   side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">${g.train ? '🎓 Entraînement' : "Contre l'ordinateur"}</button></div><div class="pane">
     <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)}</b><span class="muted small">contre</span><b>${esc(g.black.pseudo)}</b></div><div class="muted small" style="text-align:center;margin-top:4px">🤖 Niveau ${g.botElo} Elo · ${g.train ? 'coach actif' : g.botFree ? 'sans horloge' : modeName(g.bmode)} · non classée</div></div>${g.train ? coachCard(g) : ''}
-    <div class="card" style="max-height:200px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
-    <div class="row" style="flex-wrap:wrap"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="undoBtn" ${canUndo ? '' : 'disabled style="opacity:.5"'}>↩ Reprendre mon coup</button><button class="btn danger" id="resBtn">Abandonner</button></div></div>`;
+    <div class="row acts"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="undoBtn" ${canUndo ? '' : 'disabled style="opacity:.5"'}>↩ Reprendre mon coup</button><button class="btn danger" id="resBtn">Abandonner</button></div>
+    <div class="card" style="max-height:200px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div></div>`;
   const mc = $('movesCard'); if (mc) mc.scrollTop = mc.scrollHeight;
   $('flipBtn').onclick = () => { S.flip = !S.flip; renderBoard(); renderBars(); };
   if ($('hintBtn')) $('hintBtn').onclick = () => coachHint(g);
@@ -1096,7 +1101,7 @@ function renderBanner() {
 let toastT = 0;
 function toast(msg) { const old = document.querySelector('.toast'); if (old) old.remove(); const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), 3500); }
 function renderAll() { renderBoard(); renderBars(); renderSide(); }
- 
+
 // ------------------------------------------------------------ démarrage
 function start() {
   $('loginView').classList.add('hidden'); $('mainView').classList.remove('hidden');
@@ -1112,4 +1117,3 @@ function start() {
   if (S.session) start(); else showLogin('');
 })();
 window.__S = S; window.__EV = EV; // pour les tests
- 
