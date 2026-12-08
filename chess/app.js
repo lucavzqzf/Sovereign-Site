@@ -171,6 +171,7 @@ function handle(m) {
     case 'chat': onChat(m); break;
     case 'games': S.games = m.rows; if (S.tab === 'watch' && !(S.game && !S.game.over)) renderSide(); break;
     case 'spec_start': startSpec(m); break;
+    case 'react': onReact(m); break;
     case 'spec_move': onMove(m); break;
     case 'spec_over': onOver(m); break;
     case 'spec_count': if (S.game && S.game.spec && S.game.id === m.id) { S.game.specs = m.n; renderSide(); } break;
@@ -211,6 +212,13 @@ function startSpec(m) {
 }
 function leaveSpec() {
   send({ t: 'unspectate' }); S.game = null; S.chess = new Chess(); S.chatS = []; S.chatP = []; S.flip = false; $('overlay').innerHTML = ''; renderAll();
+}
+const REACTS = ['👍', '👏', '😮', '😂', '🔥', '😢', '❤️', '🤯', '🎉', '♟️'];
+function onReact(m) { // emoji d'un spectateur : il flotte sur le plateau, pour les joueurs comme pour les spectateurs
+  const g = S.game; if (!g || (g.id !== m.id && g.srvId !== m.id) || !REACTS.includes(m.emoji)) return;
+  const w = document.querySelector('.bwrap'); if (!w) return;
+  const el = document.createElement('div'); el.className = 'rx'; el.style.left = 8 + Math.random() * 78 + '%';
+  el.innerHTML = `<span>${m.emoji}</span><small>${esc(m.from)}</small>`; w.appendChild(el); setTimeout(() => el.remove(), 3200);
 }
 function onChat(m) {
   const g = S.game; if (!g || g.id !== m.id) return;
@@ -734,6 +742,7 @@ function renderSpecPanel(side) {
   for (let i = 0; i < sans.length; i += 2) rows += `<span class="no">${i / 2 + 1}.</span><span class="m ${i === sans.length - 1 ? 'cur' : ''}">${esc(sans[i])}</span><span class="m ${i + 1 === sans.length - 1 ? 'cur' : ''}">${sans[i + 1] ? esc(sans[i + 1]) : ''}</span>`;
   side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">👁 Tu regardes · ${g.specs || 1} spectateur${(g.specs || 1) > 1 ? 's' : ''}</button></div><div class="pane">
     <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)} <span class="muted small">${g.white.elo}</span></b><span class="muted small">contre</span><b>${esc(g.black.pseudo)} <span class="muted small">${g.black.elo}</span></b></div></div>
+    <div class="card" style="padding:10px"><div class="muted small" style="margin-bottom:6px">Réagir (tout le monde le voit)</div><div class="row" style="gap:6px;flex-wrap:wrap">${REACTS.map((e) => `<button class="btn sm rxb" data-rx="${e}">${e}</button>`).join('')}</div></div>
     <div class="row acts"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="evTog">📊 Avantage : ${S.evalOn ? 'oui' : 'non'}</button><button class="btn" id="bestTog">🎯 Meilleur coup : ${S.bestOn ? 'oui' : 'non'}</button><button class="btn danger" id="specLeave">Quitter</button></div>
     <div class="card" style="max-height:140px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
     ${chatBox('p', 'Discussion des joueurs', false)}
@@ -741,6 +750,7 @@ function renderSpecPanel(side) {
   const mc = $('movesCard'); if (mc) mc.scrollTop = mc.scrollHeight;
   $('flipBtn').onclick = () => { S.flip = !S.flip; renderBoard(); renderBars(); };
   $('specLeave').onclick = leaveSpec;
+  side.querySelectorAll('[data-rx]').forEach((b) => b.onclick = () => send({ t: 'react', emoji: b.dataset.rx }));
   $('bestTog').onclick = () => { S.bestOn = !S.bestOn; try { localStorage.setItem('sc_best', S.bestOn ? '1' : '0'); } catch (e) { /* ok */ } S.engArrow = null; EV.last = ''; renderMarks(); evUpdate(); renderSide(); };
   $('evTog').onclick = () => { S.evalOn = !S.evalOn; try { localStorage.setItem('sc_eval', S.evalOn ? '1' : '0'); } catch (e) { /* ok */ } EV.last = ''; evUpdate(); renderSide(); };
 }
