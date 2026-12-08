@@ -105,8 +105,9 @@
   const hit = (x, y, b) => x < b.x + b.w && x + SIZE > b.x && y < b.y + b.h && y + SIZE > b.y;
   const free = (x, y) => x >= room.x && y >= room.y && x + SIZE <= room.x + room.w && y + SIZE <= room.y + room.h && !solids.some(b => hit(x, y, b));
 
-  function step() {
-    others.forEach(o => { o.x += (o.tx - o.x) * 0.3; o.y += (o.ty - o.y) * 0.3; }); // lissage des autres joueurs
+  function step(dt) {
+    const k = 1 - Math.exp(-dt / 0.12); // lissage des autres joueurs (indépendant de la fréquence d'images)
+    others.forEach(o => { o.x += (o.tx - o.x) * k; o.y += (o.ty - o.y) * k; });
     let dx = 0, dy = 0;
     if (keys.KeyA || keys.ArrowLeft) dx -= 1;
     if (keys.KeyD || keys.ArrowRight) dx += 1;
@@ -147,7 +148,12 @@
     session = s; connect();
     if (running) return; running = true;
     const ctx = $('cv').getContext('2d');
-    (function loop() { step(); draw(ctx, s.pseudo); requestAnimationFrame(loop); })();
+    let last = performance.now();
+    (function loop(now) {
+      now = now || performance.now();
+      const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000)); last = now;
+      step(dt); draw(ctx, s.pseudo); requestAnimationFrame(loop);
+    })();
   }
 
   const s = loadSession();
