@@ -708,7 +708,7 @@ function evFallback() { // sans moteur : on compte le matériel
   for (const row of S.chess.board()) for (const p of row) if (p && val[p.type]) d += (p.color === 'w' ? 1 : -1) * val[p.type];
   EV.pct = Math.max(2, Math.min(98, 100 / (1 + Math.pow(10, -d * 0.6 / 4)))); EV.label = Math.abs(d) + ' pts'; EV.white = d >= 0; evPaint();
 }
-const evLive = (g) => !!(g && (g.spec || (g.train && !g.over && !g.rev)));
+const evLive = (g) => !!(g && g.spec); // jamais en entraînement : aucune aide
 const evWantEval = (g) => (g.spec ? S.evalOn : S.trEval), evWantBest = (g) => (g.spec ? S.bestOn : S.trBest);
 function evPaint() {
   const bar = $('evalbar'); const g = S.game; if (!bar || !evLive(g)) return;
@@ -1113,11 +1113,7 @@ function coachCard(g) {
   const hint = g.hint && g.hint.stage >= 1 && g.hint.best ? `<div class="small" style="margin-top:8px;color:var(--accent)">💡 ${g.hint.stage === 1 ? 'Idée : cherche un bon coup avec ton ' + PN[(S.chess.get(g.hint.best.slice(0, 2)) || { type: 'p' }).type] + '.' : 'Voici le meilleur coup (flèche sur l\'échiquier).'}</div>` : '';
   const canHint = !g.coachOff && !g.over && S.chess.turn() === g.color;
   return `<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>🎓 Coach</b><span class="muted small">Niveau estimé : <b>${T.n ? T.elo + ' Elo' : 'à déterminer'}</b></span></div>${v}${hint}
-    <div class="muted small" style="margin-top:8px">★ ${cnt('best')} · ✓ ${cnt('exc')} · • ${cnt('good')} · ?! ${cnt('inac')} · ? ${cnt('mis')} · ?? ${cnt('blu')}</div>
-    <div class="row aids" style="margin-top:10px;gap:6px;flex-wrap:wrap"><span class="muted small" style="width:100%">Aides (à activer si tu veux)</span>
-      <button class="btn sm ${S.trEval ? 'primary' : ''}" id="trEvBtn">📊 Barre d'avantage : ${S.trEval ? 'oui' : 'non'}</button>
-      <button class="btn sm ${S.trBest ? 'primary' : ''}" id="trBestBtn">🎯 Meilleur coup : ${S.trBest ? 'oui' : 'non'}</button>
-      <button class="btn sm" id="hintBtn" ${canHint ? '' : 'disabled'} ${canHint ? '' : 'style="opacity:.5"'}>💡 Indice${g.hint && g.hint.stage === 1 ? ' (montrer le coup)' : ''}</button></div></div>`;
+    <div class="muted small" style="margin-top:8px">★ ${cnt('best')} · ✓ ${cnt('exc')} · • ${cnt('good')} · ?! ${cnt('inac')} · ? ${cnt('mis')} · ?? ${cnt('blu')}</div></div>`;
 }
 function renderBotPanel(side) {
   const g = S.game; const sans = g.sans || [];
