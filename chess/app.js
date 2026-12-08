@@ -172,6 +172,7 @@ function handle(m) {
     case 'games': S.games = m.rows; if (S.tab === 'watch' && !(S.game && !S.game.over)) renderSide(); break;
     case 'spec_start': startSpec(m); break;
     case 'react': onReact(m); break;
+    case 'champ': S.champ = m.champ || ''; renderBars(); if (!S.game || S.game.over) renderSide(); break;
     case 'spec_move': onMove(m); break;
     case 'spec_over': onOver(m); break;
     case 'spec_count': if (S.game && S.game.spec && S.game.id === m.id) { S.game.specs = m.n; renderSide(); } break;
@@ -456,7 +457,7 @@ function capsHtml(color, cap) { // seulement les pièces prises par ce joueur ; 
 }
 function barHtml(pseudo, elo, color, clockId, cap) {
   const caps = color && cap ? capsHtml(color, cap) : '<div class="caps"></div>';
-  return `${avatarHtml(pseudo)}<div class="pinfo"><div><span class="name">${esc(pseudo)}</span> <span class="pelo">${elo != null ? elo + ' Elo' : ''} ${color ? '· ' + (color === 'w' ? 'Blancs' : 'Noirs') : ''}</span></div>${caps}</div><div class="clock" id="${clockId}">10:00</div>`;
+  return `${avatarHtml(pseudo)}<div class="pinfo"><div><span class="name">${S.champ && pseudo && String(pseudo).toLowerCase() === S.champ.toLowerCase() ? '<span title="Champion du dernier tournoi">👑</span> ' : ''}${esc(pseudo)}</span> <span class="pelo">${elo != null ? elo + ' Elo' : ''} ${color ? '· ' + (color === 'w' ? 'Blancs' : 'Noirs') : ''}</span></div>${caps}</div><div class="clock" id="${clockId}">10:00</div>`;
 }
 const OPEN_SRC = `e4|Ouverture du pion roi
 d4|Ouverture du pion dame
@@ -837,7 +838,7 @@ function tourHtml() {
   if (!T) {
     const list = S.tours === null ? '<div class="spin"></div>' : S.tours.length === 0 ? '<div class="muted small">Aucun tournoi ouvert pour le moment. Crée le premier !</div>'
       : S.tours.map((r) => `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span><b>${esc(r.name)}</b><div class="muted small">${esc(r.modeLabel)} · par ${esc(r.host)} · ${r.n} inscrit${r.n > 1 ? 's' : ''}${r.status === 'running' ? ' · en cours' : ''}</div></span>${r.status === 'open' ? `<button class="btn sm primary" data-tjoin="${r.id}" ${S.connected ? '' : 'disabled'}>Rejoindre</button>` : ''}</div>`).join('');
-    return `<div class="card"><h3>🏆 Tournois ouverts</h3>${list}<button class="btn sm" id="tRefresh" style="margin-top:4px">↻ Actualiser</button></div>
+    return `<div class="card"><h3>🏆 Tournois ouverts</h3>${S.champ ? `<div class="muted small" style="margin-bottom:8px">👑 Champion actuel : <b>${esc(S.champ)}</b></div>` : ''}${list}<button class="btn sm" id="tRefresh" style="margin-top:4px">↻ Actualiser</button></div>
       <div class="card"><h3>Créer un tournoi</h3><input class="inp" id="tName" maxlength="30" placeholder="Nom du tournoi" style="margin-bottom:10px">${modeBtns(S.mode)}
       <div class="muted small" style="margin:8px 0">Les inscrits sont tirés au sort à chaque ronde. Les parties de tournoi ne changent pas ton Elo. Tu lances le tournoi quand tu veux.</div>
       <button class="btn primary" style="width:100%" id="tCreate" ${S.connected ? '' : 'disabled'}>Créer le tournoi</button></div>`;
