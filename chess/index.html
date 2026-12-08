@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sovereign Chess</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♞</text></svg>">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <script src="config.js"></script>
 </head>
 <body>
@@ -14,11 +14,11 @@
   <div class="sp"></div>
   <div class="status" id="status"><span class="dotc" id="dotc"></span><span id="statusTxt">Hors ligne</span></div>
   <div class="seg" id="themeSeg"><button data-th="sov" class="on">Sovereign</button><button data-th="classic">Classique</button></div>
-  <button class="btn sm" id="cfgBtn" title="Personnaliser le plateau et les pièces">🎨 Personnaliser</button>
+  <button class="btn sm" id="cfgBtn" title="Personnaliser le plateau et les pièces">🎨 <span class="hl">Personnaliser</span></button>
   <button class="btn sm" id="soundBtn" title="Son">🔊</button>
   <div class="chip hidden" id="meChip"></div>
 </header>
- 
+
 <div id="loginView" class="hidden">
   <form class="login" id="loginForm">
     <h1>SOVEREIGN CHESS</h1>
@@ -30,7 +30,7 @@
     <div class="small muted" style="margin-top:14px;text-align:center"><a href="#" id="lswitch" style="color:var(--accent)">Pas de compte ? En créer un</a></div>
   </form>
 </div>
- 
+
 <main id="mainView" class="hidden">
   <section class="boardwrap">
     <div class="pbar" id="topBar"></div>
@@ -40,11 +40,10 @@
   </section>
   <aside class="side" id="side"></aside>
 </main>
- 
+
 <div id="overlay"></div>
- 
+
 <div class="small muted" style="text-align:center;padding:6px 10px 22px;font-size:11px">Pièces « cburnett » par Colin M. L. Burnett (GPLv2+ / BSD / GFDL), via lichess.org · Analyse : Stockfish.js (GPLv3)</div>
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 </body>
 </html>
- 
