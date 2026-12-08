@@ -623,7 +623,7 @@ function renderSide0() {
     const me = S.me || { elo: 1000, games: 0, wins: 0, losses: 0, draws: 0, rank: '-' };
     const secNow = S.queue ? 'online' : S.playSec;
     body = `${S.game && S.game.over && !S.game.rev && (S.game.sans || []).length >= 2 ? '<div class="card"><h3>Partie terminée</h3><button class="btn primary" style="width:100%" id="rvOpen">📊 Bilan de la partie</button></div>' : ''}<div class="card hero"><div class="row" style="justify-content:space-between"><div><span class="big">${me.elo}</span> <span class="muted small">Elo · rang #${me.rank ?? '-'}</span></div><div class="vnd"><b class="pos">${me.wins}</b> V <b>${me.draws}</b> N <b class="neg">${me.losses}</b> D</div></div></div>
-      <div class="sections">${[['online', '🌐', 'En ligne'], ['bot', '🤖', 'Ordinateur'], ['train', '🎓', 'Entraînement']].map(([k, ic, n]) => `<button class="${secNow === k ? 'on' : ''}" data-sec="${k}"><span>${ic}</span>${n}</button>`).join('')}</div>
+      <div class="sections">${[['online', '🌐', 'Jouer en ligne'], ['bot', '🤖', "Jouer contre l'ordinateur"], ['train', '🎓', 'Entraînement']].map(([k, ic, n]) => `<button class="${secNow === k ? 'on' : ''}" data-sec="${k}"><span class="si">${ic}</span><b>${n}</b></button>`).join('')}</div>
 ${secNow === 'online' ? `
       <div class="card"><h3>${modeName(S.queue ? S.queue.mode : S.mode)}</h3>${S.queue ? '' : modeBtns(S.mode)}${S.queue
         ? `<div class="spin"></div><div style="text-align:center">Recherche d'un adversaire…<div class="muted small">Écart Elo accepté : ±${S.queue.range} · ${S.queue.waited}s</div></div><button class="btn danger" style="width:100%;margin-top:14px" id="qLeave">Annuler</button>`
