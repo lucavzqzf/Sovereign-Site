@@ -97,7 +97,7 @@
     const s = Math.round(me.x) + ',' + Math.round(me.y);
     if (s === lastSent) return;
     lastSent = s; ws.send(JSON.stringify({ t: 'move', x: me.x, y: me.y }));
-  }, 50);
+  }, 33);
   const keys = {};
   addEventListener('keydown', e => { keys[e.code] = true; if (e.code.startsWith('Arrow')) e.preventDefault(); });
   addEventListener('keyup', e => { keys[e.code] = false; });
