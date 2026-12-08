@@ -1,0 +1,13 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #14161c; color: #eee; font-family: system-ui, sans-serif; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+#login form { display: flex; flex-direction: column; gap: 10px; width: 280px; background: #20242e; padding: 24px; border-radius: 12px; }
+h1 { margin: 0 0 8px; text-align: center; }
+input, button { padding: 10px; border-radius: 8px; border: 0; font-size: 16px; }
+button { background: #4a7cff; color: #fff; cursor: pointer; }
+a { color: #8fb0ff; font-size: 14px; text-align: center; }
+#msg { color: #ff8a8a; min-height: 1em; margin: 0; font-size: 14px; }
+#game { text-align: center; }
+#hud { margin-bottom: 8px; }
+#hud button { padding: 4px 10px; font-size: 14px; margin-left: 10px; }
+canvas { background: #000; max-width: 100%; border: 2px solid #333; border-radius: 8px; }
+.hint { color: #999; font-size: 14px; }
