@@ -79,8 +79,14 @@
       else if (m.t === 'replaced') { netStatus = 'Ce compte est ouvert ailleurs.'; ws.onclose = null; }
       else if (m.t === 'full') { netStatus = 'Le lobby est plein (10 joueurs).'; ws.onclose = null; }
       else if (m.t === 'state') {
-        others.clear();
-        m.players.forEach(p => { if (p.p !== session.pseudo) others.set(p.p, { x: p.x, y: p.y }); });
+        const present = new Set();
+        m.players.forEach(p => {
+          if (p.p === session.pseudo) return;
+          present.add(p.p);
+          const o = others.get(p.p);
+          if (o) { o.tx = p.x; o.ty = p.y; } else others.set(p.p, { x: p.x, y: p.y, tx: p.x, ty: p.y });
+        });
+        [...others.keys()].forEach(k => { if (!present.has(k)) others.delete(k); });
       }
     };
     ws.onclose = () => { others.clear(); retry++; netStatus = 'Reconnexion…'; setTimeout(connect, Math.min(1000 * retry, 5000)); };
@@ -100,6 +106,7 @@
   const free = (x, y) => x >= room.x && y >= room.y && x + SIZE <= room.x + room.w && y + SIZE <= room.y + room.h && !solids.some(b => hit(x, y, b));
 
   function step() {
+    others.forEach(o => { o.x += (o.tx - o.x) * 0.3; o.y += (o.ty - o.y) * 0.3; }); // lissage des autres joueurs
     let dx = 0, dy = 0;
     if (keys.KeyA || keys.ArrowLeft) dx -= 1;
     if (keys.KeyD || keys.ArrowRight) dx += 1;
