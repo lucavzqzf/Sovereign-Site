@@ -623,18 +623,18 @@ function renderSide0() {
     const me = S.me || { elo: 1000, games: 0, wins: 0, losses: 0, draws: 0, rank: '-' };
     const secNow = S.queue ? 'online' : S.playSec;
     body = `${S.game && S.game.over && !S.game.rev && (S.game.sans || []).length >= 2 ? '<div class="card"><h3>Partie terminée</h3><button class="btn primary" style="width:100%" id="rvOpen">📊 Bilan de la partie</button></div>' : ''}<div class="card hero"><div class="row" style="justify-content:space-between"><div><span class="big">${me.elo}</span> <span class="muted small">Elo · rang #${me.rank ?? '-'}</span></div><div class="vnd"><b class="pos">${me.wins}</b> V <b>${me.draws}</b> N <b class="neg">${me.losses}</b> D</div></div></div>
-      <div class="sections">${[['online', '🌐', 'Jouer en ligne'], ['bot', '🤖', "Jouer contre l'ordinateur"], ['train', '🎓', 'Entraînement']].map(([k, ic, n]) => `<button class="${secNow === k ? 'on' : ''}" data-sec="${k}"><span class="si">${ic}</span><b>${n}</b></button>`).join('')}</div>
+      <div class="sections">${[['online', '♟️', 'Jouer en ligne'], ['bot', '🖥️', "Jouer contre l'ordinateur"], ['train', '🧔', 'Entraînement']].map(([k, ic, n]) => `<button class="${secNow === k ? 'on' : ''}" data-sec="${k}"><span class="si">${ic}</span><b>${n}</b></button>`).join('')}</div>
 ${secNow === 'online' ? `
       <div class="card"><h3>${modeName(S.queue ? S.queue.mode : S.mode)}</h3>${S.queue ? '' : modeBtns(S.mode)}${S.queue
         ? `<div class="spin"></div><div style="text-align:center">Recherche d'un adversaire…<div class="muted small">Écart Elo accepté : ±${S.queue.range} · ${S.queue.waited}s</div></div><button class="btn danger" style="width:100%;margin-top:14px" id="qLeave">Annuler</button>`
         : `<div class="muted small" style="margin-bottom:12px">Tu es associé à un joueur de ton niveau. Cadence ${MODES[S.mode].c}, classée.</div><button class="btn primary" style="width:100%" id="qJoin" ${S.connected ? '' : 'disabled'}>Trouver une partie</button>`}</div>` : ''}
 ${secNow === 'train' ? `
-      <div class="card"><h3>🎓 Entraînement</h3>
+      <div class="card"><h3>🧔 Entraînement</h3>
         <div class="muted small" style="margin-bottom:8px">Le bot joue à ton niveau (il commence au minimum), le coach te dit à chaque coup si c'est bien ou nul et pourquoi, et ton Elo d'entraînement est mis à jour après chaque partie. Il ne change que dans ce mode.</div>
         ${(() => { const T = trainGet(); return `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span>Niveau estimé</span><b>${T.n ? T.elo + ' Elo' : 'à déterminer'}</b></div>${T.n < 3 ? `<div class="muted small" style="margin-bottom:8px">Calibration : ${T.n}/3 parties</div>` : `<div class="muted small" style="margin-bottom:8px">${T.n} parties · le bot joue ~${trainOpp()} Elo</div>`}`; })()}
         <button class="btn primary" style="width:100%" id="trainGo">🎓 Commencer l'entraînement</button></div>` : ''}
 ${secNow === 'bot' ? `
-      <div class="card"><h3>🤖 Jouer contre l'ordinateur</h3>
+      <div class="card"><h3>🖥️ Jouer contre l'ordinateur</h3>
         <div class="muted small" style="margin-bottom:8px">Choisis le niveau du bot et le mode de jeu. Pas de classement, pas d'attente.</div>
         ${modeBtns(S.mode)}
         <button class="btn" style="width:100%;margin-bottom:10px" id="botFreeBtn">${S.botFree ? '∞ Sans horloge : oui' : '⏱ Avec horloge (' + MODES[S.mode].t + ')'}</button>
