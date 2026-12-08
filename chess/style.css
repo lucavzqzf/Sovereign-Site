@@ -136,3 +136,4 @@ a.who{color:var(--text);cursor:pointer;text-decoration:none}a.who:hover{color:va
 .sq.pre::before{content:"";position:absolute;inset:0;background:rgba(214,56,56,.55)}
 .rvg{display:block;width:100%;height:64px;margin-top:10px;border-radius:6px;cursor:pointer}
 .moves .m.cur{outline:0}
+.sq .mb{position:absolute;right:-3%;top:-3%;width:36%;height:36%;border-radius:50%;display:grid;place-items:center;font:800 clamp(8px,1.7vw,14px)/1 "Segoe UI",sans-serif;color:#111;z-index:4;box-shadow:0 1px 4px #0009;pointer-events:none}
