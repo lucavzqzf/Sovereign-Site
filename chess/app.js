@@ -18,6 +18,8 @@ const S = {
   flip: false, tab: 'play', queue: null, incoming: [], outgoing: null, online: null,
   lb: null, hist: null, games: null, chatP: [], chatS: [], draft: { p: '', s: '' }, histWho: null, evalOn: true, mode: getMode(), bestOn: lsGet('sc_best') === '1', engArrow: null, rev: null, botElo: Number(lsGet('sc_botelo')) || 1400, botFree: lsGet('sc_botfree') === '1', playSec: ['online', 'bot', 'train'].includes(lsGet('sc_playsec')) ? lsGet('sc_playsec') : 'online', botCol: lsGet('sc_botcol') || 'r', pre: null, marks: { sq: {}, ar: [] }, mk: null, pendingMove: false, retry: 0, sound: true, drawIn: false, drawOut: false, connected: false,
 };
+S.tour = null; S.tours = null; S.tourName = '';
+S.trEval = lsGet('sc_treval') === '1'; S.trBest = lsGet('sc_trbest') === '1';
 try { S.sound = localStorage.getItem('sc_sound') !== '0'; S.evalOn = localStorage.getItem('sc_eval') !== '0'; } catch (e) { /* ok */ }
 
 // ------------------------------------------------------------ thème & son
@@ -184,6 +186,8 @@ function handle(m) {
     case 'challenge_end': S.outgoing = null; if (m.why && m.to) toast(`Défi à ${m.to} : ${m.why}.`); renderSide(); break;
     case 'leaderboard': S.lb = m.rows; if (S.tab === 'rank') renderSide(); break;
     case 'history': S.hist = m.rows; S.histWho = m.pseudo; if (S.tab === 'hist') renderSide(); break;
+    case 'tour_state': { const prev = S.tour; S.tour = m.tour; if (m.tour) { if (!prev || prev.id !== m.tour.id || prev.status !== m.tour.status || prev.round !== m.tour.round) { S.playSec = 'tour'; if (!S.game || S.game.over) S.tab = 'play'; } if (prev && prev.round !== m.tour.round && m.tour.status === 'running') toast('🏆 Ronde ' + m.tour.round + ' : ta partie démarre !'); } else if (m.why) toast('Tournoi ' + m.why); if (!S.game || S.game.over) renderSide(); break; }
+    case 'tour_list': S.tours = m.rows; if (m.mine) S.tour = m.mine; if (!S.game || S.game.over) renderSide(); break;
     case 'error': toast(m.error); break;
     default: break;
   }
@@ -435,27 +439,153 @@ function captures() { // cap[c][type] = nombre de pièces de couleur c déjà pr
   }
   return cap;
 }
-function capList(set, color) {
-  const out = ORDER.filter((t) => set[t]).map((t) => `<span class="ci">${glyph(t, color)}${set[t] > 1 ? `<b>+${set[t]}</b>` : ''}</span>`).join('');
-  return out || '<span class="muted">—</span>';
+const CV = { q: 9, r: 5, b: 3, n: 3, p: 1 };
+function capsHtml(color, cap) { // seulement les pièces prises par ce joueur ; +N pour celui qui a pris le plus de valeur
+  const opp = color === 'w' ? 'b' : 'w'; const val = (set) => ORDER.reduce((s, t) => s + (set[t] || 0) * CV[t], 0);
+  const diff = val(cap[opp]) - val(cap[color]);
+  const pcs = ORDER.map((t) => { const n = cap[opp][t] || 0; return n ? `<span class="cs">${glyph(t, opp).repeat(n)}</span>` : ''; }).join('');
+  return `<div class="caps" title="Pièces prises par ce joueur">${pcs}${diff > 0 ? `<b class="cd">+${diff}</b>` : ''}</div>`;
 }
 function barHtml(pseudo, elo, color, clockId, cap) {
-  let caps = '';
-  if (color && cap) { const opp = color === 'w' ? 'b' : 'w'; caps = `<div class="caps"><span class="cg" title="Pièces prises par ${esc(pseudo)}"><em>Pris</em>${capList(cap[opp], opp)}</span><span class="cg" title="Pièces perdues par ${esc(pseudo)}"><em>Perdu</em>${capList(cap[color], color)}</span></div>`; }
+  const caps = color && cap ? capsHtml(color, cap) : '<div class="caps"></div>';
   return `${avatarHtml(pseudo)}<div class="pinfo"><div><span class="name">${esc(pseudo)}</span> <span class="pelo">${elo != null ? elo + ' Elo' : ''} ${color ? '· ' + (color === 'w' ? 'Blancs' : 'Noirs') : ''}</span></div>${caps}</div><div class="clock" id="${clockId}">10:00</div>`;
+}
+const OPEN_SRC = `e4|Ouverture du pion roi
+d4|Ouverture du pion dame
+c4|Ouverture anglaise
+Nf3|Ouverture Réti
+f4|Ouverture Bird
+b3|Ouverture Larsen
+b4|Ouverture polonaise
+g3|Ouverture du pion roi (g3)
+g4|Attaque Grob
+Nc3|Ouverture Dunst
+e3|Ouverture Van't Kruijs
+e4 e5|Jeu ouvert
+e4 e5 Nf3|Ouverture du cavalier roi
+e4 e5 Nf3 Nc6|Ouverture du cavalier roi
+e4 e5 Nf3 Nc6 Bb5|Partie espagnole (Ruy Lopez)
+e4 e5 Nf3 Nc6 Bb5 a6|Espagnole, variante Morphy
+e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O|Espagnole, variante Morphy
+e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7|Espagnole fermée
+e4 e5 Nf3 Nc6 Bb5 a6 Bxc6|Espagnole, variante d'échange
+e4 e5 Nf3 Nc6 Bb5 Nf6|Espagnole, défense berlinoise
+e4 e5 Nf3 Nc6 Bb5 f5|Espagnole, gambit Schliemann
+e4 e5 Nf3 Nc6 Bb5 Bc5|Espagnole, défense classique
+e4 e5 Nf3 Nc6 Bc4|Partie italienne
+e4 e5 Nf3 Nc6 Bc4 Bc5|Giuoco Piano
+e4 e5 Nf3 Nc6 Bc4 Bc5 c3|Giuoco Piano, ligne principale
+e4 e5 Nf3 Nc6 Bc4 Bc5 b4|Gambit Evans
+e4 e5 Nf3 Nc6 Bc4 Nf6|Défense des deux cavaliers
+e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5|Défense des deux cavaliers, attaque Ng5
+e4 e5 Nf3 Nc6 d4|Partie écossaise
+e4 e5 Nf3 Nc6 d4 exd4 Nxd4|Partie écossaise
+e4 e5 Nf3 Nc6 Nc3|Partie des trois cavaliers
+e4 e5 Nf3 Nc6 Nc3 Nf6|Partie des quatre cavaliers
+e4 e5 Nf3 Nf6|Défense Petrov
+e4 e5 Nf3 d6|Défense Philidor
+e4 e5 f4|Gambit du roi
+e4 e5 f4 exf4|Gambit du roi accepté
+e4 e5 f4 Bc5|Gambit du roi refusé
+e4 e5 Nc3|Partie viennoise
+e4 e5 Bc4|Partie du fou
+e4 e5 d4 exd4|Partie du centre
+e4 c5|Défense sicilienne
+e4 c5 Nf3|Défense sicilienne
+e4 c5 Nf3 d6|Sicilienne, ligne ...d6
+e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6|Sicilienne, variante Najdorf
+e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6|Sicilienne, variante du Dragon
+e4 c5 Nf3 Nc6 d4 cxd4 Nxd4|Sicilienne ouverte
+e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 g6|Sicilienne, Dragon accéléré
+e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5|Sicilienne, variante Sveshnikov
+e4 c5 Nf3 e6|Sicilienne, variante française
+e4 c5 Nf3 Nc6 Bb5|Sicilienne, attaque Rossolimo
+e4 c5 Nf3 d6 Bb5+|Sicilienne, variante de Moscou
+e4 c5 Nc3|Sicilienne fermée
+e4 c5 c3|Sicilienne, variante Alapine
+e4 c5 d4 cxd4 c3|Gambit Morra
+e4 e6|Défense française
+e4 e6 d4 d5|Défense française
+e4 e6 d4 d5 Nc3 Bb4|Française, variante Winawer
+e4 e6 d4 d5 Nc3 Nf6|Française classique
+e4 e6 d4 d5 e5|Française, variante d'avance
+e4 e6 d4 d5 Nd2|Française, variante Tarrasch
+e4 e6 d4 d5 exd5|Française, variante d'échange
+e4 c6|Défense Caro-Kann
+e4 c6 d4 d5|Défense Caro-Kann
+e4 c6 d4 d5 e5|Caro-Kann, variante d'avance
+e4 c6 d4 d5 Nc3 dxe4 Nxe4|Caro-Kann classique
+e4 c6 d4 d5 exd5 cxd5 c4|Caro-Kann, attaque Panov
+e4 d5|Défense scandinave
+e4 d5 exd5 Qxd5|Défense scandinave
+e4 d5 exd5 Nf6|Scandinave, variante moderne
+e4 Nf6|Défense Alekhine
+e4 d6|Défense Pirc
+e4 d6 d4 Nf6 Nc3 g6|Défense Pirc
+e4 g6|Défense moderne
+d4 d5|Jeu fermé
+d4 d5 c4|Gambit dame
+d4 d5 c4 e6|Gambit dame refusé
+d4 d5 c4 dxc4|Gambit dame accepté
+d4 d5 c4 c6|Défense slave
+d4 d5 Nf3 Nf6 Bf4|Système de Londres
+d4 d5 Bf4|Système de Londres
+d4 d5 Nf3 Nf6 c4 e6|Gambit dame refusé
+d4 d5 e4|Contre-gambit Blackmar
+d4 Nf6|Défense indienne
+d4 Nf6 c4|Défenses indiennes
+d4 Nf6 c4 g6|Défense est-indienne
+d4 Nf6 c4 g6 Nc3 Bg7 e4 d6|Défense est-indienne
+d4 Nf6 c4 g6 Nc3 d5|Défense Grünfeld
+d4 Nf6 c4 e6 Nc3 Bb4|Défense nimzo-indienne
+d4 Nf6 c4 e6 Nf3 b6|Défense dame-indienne
+d4 Nf6 c4 e6 g3|Ouverture catalane
+d4 Nf6 c4 c5 d5|Défense Benoni
+d4 Nf6 Bg5|Attaque Trompowsky
+d4 Nf6 Bf4|Système de Londres
+d4 f5|Défense hollandaise
+d4 d6|Défense vieille-indienne
+c4 e5|Anglaise, Sicilienne inversée
+c4 c5|Anglaise symétrique
+c4 Nf6|Anglaise, défense indienne
+c4 e6|Anglaise, système français
+Nf3 d5|Ouverture Réti
+Nf3 d5 c4|Ouverture Réti, gambit dame
+Nf3 Nf6 c4|Ouverture anglaise (Réti)
+Nf3 d5 g3|Ouverture Réti, système g3
+f4 d5|Ouverture Bird
+f4 Nf6|Ouverture Bird
+f4 e5|Gambit From`;
+const OPEN_MAP = (() => { // position -> nom (gère aussi les transpositions)
+  const m = new Map(); const key = (f) => f.split(' ').slice(0, 3).join(' ');
+  for (const line of OPEN_SRC.split('\n')) {
+    const [mv, name] = line.split('|'); if (!name) continue;
+    try { const ch = new Chess(); for (const s of mv.split(' ')) ch.move(s); m.set(key(ch.fen()), name); } catch (e) { /* ligne ignorée */ }
+  }
+  m.key = key; return m;
+})();
+function openingOf(g) {
+  if (!g || g.startFen || !(g.sans || []).length) return '';
+  const ch = new Chess(); let name = '';
+  for (const s of g.sans.slice(0, 40)) { try { ch.move(s); } catch (e) { break; } const n = OPEN_MAP.get(OPEN_MAP.key(ch.fen())); if (n) name = n; }
+  return name;
+}
+function paintOpening() {
+  let od = $('opening'); if (!od) { od = document.createElement('div'); od.id = 'opening'; od.className = 'opening'; $('botBar').after(od); }
+  od.textContent = openingOf(S.game) ? '📖 ' + openingOf(S.game) : '';
 }
 const viewOf = (g) => (g.spec ? (S.flip ? 'b' : 'w') : g.color);
 function renderBars() {
   const g = S.game; const top = $('topBar'), bot = $('botBar');
   if (!g) {
-    top.innerHTML = barHtml('Adversaire', null, null, 'clkTop'); bot.innerHTML = barHtml(S.me ? S.me.pseudo : '—', S.me ? S.me.elo : null, null, 'clkBot'); hydrateAvatars(); return;
+    top.innerHTML = barHtml('Adversaire', null, null, 'clkTop'); bot.innerHTML = barHtml(S.me ? S.me.pseudo : '—', S.me ? S.me.elo : null, null, 'clkBot'); hydrateAvatars(); paintOpening(); return;
   }
   const vc = viewOf(g);
   const opp = vc === 'w' ? g.black : g.white, me = vc === 'w' ? g.white : g.black;
   const cap = captures();
   top.innerHTML = barHtml(opp.pseudo, opp.elo, vc === 'w' ? 'b' : 'w', 'clkTop', cap);
   bot.innerHTML = barHtml(me.pseudo, me.elo, vc, 'clkBot', cap);
-  hydrateAvatars(); tickClocks();
+  hydrateAvatars(); tickClocks(); paintOpening();
 }
 function tickClocks() {
   const g = S.game; if (!g) return;
@@ -537,7 +667,7 @@ function evMsg(l) {
   } else if (l.startsWith('bestmove')) {
     const mv = l.split(' ')[1]; const g = S.game;
     if (EV.cur && EV.lastCp !== null) { if (Object.keys(EV.db).length > 300) EV.db = {}; EV.db[EV.cur.fen] = { cp: EV.lastCp, best: mv, d: EV.lastD }; specBadgeUpdate(); }
-    if (EV.cur && mv && mv !== '(none)' && S.bestOn && g && g.spec && !g.rev && !g.over && EV.cur.fen === S.chess.fen()) { S.engArrow = { f: mv.slice(0, 2), t: mv.slice(2, 4) }; renderMarks(); }
+    if (EV.cur && mv && mv !== '(none)' && evLive(g) && evWantBest(g) && !g.rev && !g.over && (g.spec || S.chess.turn() === g.color) && EV.cur.fen === S.chess.fen()) { S.engArrow = { f: mv.slice(0, 2), t: mv.slice(2, 4) }; renderMarks(); }
     EV.busy = false; evNext();
   }
 }
@@ -569,8 +699,10 @@ function evFallback() { // sans moteur : on compte le matériel
   for (const row of S.chess.board()) for (const p of row) if (p && val[p.type]) d += (p.color === 'w' ? 1 : -1) * val[p.type];
   EV.pct = Math.max(2, Math.min(98, 100 / (1 + Math.pow(10, -d * 0.6 / 4)))); EV.label = Math.abs(d) + ' pts'; EV.white = d >= 0; evPaint();
 }
+const evLive = (g) => !!(g && (g.spec || (g.train && !g.over && !g.rev)));
+const evWantEval = (g) => (g.spec ? S.evalOn : S.trEval), evWantBest = (g) => (g.spec ? S.bestOn : S.trBest);
 function evPaint() {
-  const bar = $('evalbar'); const g = S.game; if (!bar || !g || !g.spec) return;
+  const bar = $('evalbar'); const g = S.game; if (!bar || !evLive(g)) return;
   bar.classList.toggle('flip', S.flip);
   $('evw').style.height = EV.pct + '%';
   const t = $('evt'); t.textContent = EV.label;
@@ -581,7 +713,7 @@ function evPaint() {
 function evUpdate() {
   const bar = $('evalbar'); if (!bar) return; const g = S.game;
   if (g && g.rev) { rvPaintBar(); return; }
-  const run = !!(g && g.spec && (S.evalOn || S.bestOn)); const show = !!(g && g.spec && S.evalOn);
+  const live = evLive(g); const run = !!(live && (evWantEval(g) || evWantBest(g))); const show = !!(live && evWantEval(g));
   bar.classList.toggle('hidden', !show);
   if (!run) { EV.last = ''; if (S.engArrow) { S.engArrow = null; renderMarks(); } return; }
   if (g.over) { if (S.engArrow) { S.engArrow = null; renderMarks(); } // partie finie : résultat
@@ -623,7 +755,7 @@ function renderSide0() {
     const me = S.me || { elo: 1000, games: 0, wins: 0, losses: 0, draws: 0, rank: '-' };
     const secNow = S.queue ? 'online' : S.playSec;
     body = `${S.game && S.game.over && !S.game.rev && (S.game.sans || []).length >= 2 ? '<div class="card"><h3>Partie terminée</h3><button class="btn primary" style="width:100%" id="rvOpen">📊 Bilan de la partie</button></div>' : ''}<div class="card hero"><div class="row" style="justify-content:space-between"><div><span class="big">${me.elo}</span> <span class="muted small">Elo · rang #${me.rank ?? '-'}</span></div><div class="vnd"><b class="pos">${me.wins}</b> V <b>${me.draws}</b> N <b class="neg">${me.losses}</b> D</div></div></div>
-      <div class="sections">${[['online', '♟️', 'Jouer en ligne'], ['bot', '🖥️', "Jouer contre l'ordinateur"], ['train', '🧔', 'Entraînement']].map(([k, ic, n]) => `<button class="${secNow === k ? 'on' : ''}" data-sec="${k}"><span class="si">${ic}</span><b>${n}</b></button>`).join('')}</div>
+      <div class="sections">${[['online', '♟️', 'Jouer en ligne'], ['bot', '🖥️', "Jouer contre l'ordinateur"], ['train', '🧔', 'Entraînement'], ['tour', '🏆', 'Tournoi']].map(([k, ic, n]) => `<button class="${secNow === k ? 'on' : ''}" data-sec="${k}"><span class="si">${ic}</span><b>${n}</b></button>`).join('')}</div>
 ${secNow === 'online' ? `
       <div class="card"><h3>${modeName(S.queue ? S.queue.mode : S.mode)}</h3>${S.queue ? '' : modeBtns(S.mode)}${S.queue
         ? `<div class="spin"></div><div style="text-align:center">Recherche d'un adversaire…<div class="muted small">Écart Elo accepté : ±${S.queue.range} · ${S.queue.waited}s</div></div><button class="btn danger" style="width:100%;margin-top:14px" id="qLeave">Annuler</button>`
@@ -643,6 +775,7 @@ ${secNow === 'bot' ? `
         <div class="row" style="justify-content:space-between;font-size:11px" ><span class="muted">Débutant</span><span class="muted">Maître</span></div>
         <div class="modes" style="grid-template-columns:repeat(3,1fr);margin:10px 0">${[['w', '⚪', 'Blancs'], ['b', '⚫', 'Noirs'], ['r', '🎲', 'Hasard']].map(([k, ic, n]) => `<button class="mode${S.botCol === k ? ' on' : ''}" data-botcol="${k}"><span class="mi">${ic}</span><b>${n}</b></button>`).join('')}</div>
         <button class="btn primary" style="width:100%" id="botGo">Jouer contre l'ordinateur</button></div>` : ''}
+${secNow === 'tour' ? tourHtml() : ''}
       <div class="muted small" style="text-align:center">${S.online ? `${S.online.n} joueur${S.online.n > 1 ? 's' : ''} en ligne · ${S.online.games} partie${S.online.games > 1 ? 's' : ''} en cours` : ''}</div>`;
   } else if (S.tab === 'watch') {
     body = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Parties en direct</b><button class="btn sm" id="gRefresh">↻ Actualiser</button></div>` +
@@ -672,7 +805,8 @@ ${secNow === 'bot' ? `
   if ($('botFreeBtn')) $('botFreeBtn').onclick = () => { S.botFree = !S.botFree; try { localStorage.setItem('sc_botfree', S.botFree ? '1' : '0'); } catch (e) { /* ok */ } renderSide(); };
   if ($('botGo')) $('botGo').onclick = () => startBot();
   if ($('trainGo')) $('trainGo').onclick = () => startBot({ train: true });
-  side.querySelectorAll('[data-sec]').forEach((b) => b.onclick = () => { S.playSec = b.dataset.sec; try { localStorage.setItem('sc_playsec', S.playSec); } catch (e) { /* ok */ } renderSide(); });
+  wireTour(side);
+  side.querySelectorAll('[data-sec]').forEach((b) => b.onclick = () => { S.playSec = b.dataset.sec; try { localStorage.setItem('sc_playsec', S.playSec); } catch (e) { /* ok */ } if (S.playSec === 'tour') send({ t: 'tour_list' }); renderSide(); });
   if ($('rvOpen')) $('rvOpen').onclick = () => startReview(S.game);
   side.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { S.mode = b.dataset.mode; try { localStorage.setItem('sc_mode', S.mode); } catch (e) {} renderSide(); });
   side.querySelectorAll('[data-spec]').forEach((b) => b.onclick = () => send({ t: 'spectate', id: Number(b.dataset.spec) }));
@@ -685,6 +819,42 @@ ${secNow === 'bot' ? `
   side.querySelectorAll('[data-dec]').forEach((b) => b.onclick = () => { send({ t: 'challenge_decline', from: b.dataset.dec }); S.incoming = S.incoming.filter((c) => c.from !== b.dataset.dec); renderBanner(); renderSide(); });
   side.querySelectorAll('[data-who]').forEach((a) => a.onclick = () => { S.tab = 'hist'; S.hist = null; S.histWho = a.dataset.who; send({ t: 'history', pseudo: a.dataset.who }); renderSide(); });
   if (q('histMe')) q('histMe').onclick = () => { S.hist = null; S.histWho = null; send({ t: 'history' }); renderSide(); };
+}
+// ------------------------------------------------------------ tournois
+const tourRes = (r) => (r === '1-0' ? '1 – 0' : r === '0-1' ? '0 – 1' : r === '1/2-1/2' ? '½ – ½' : r === '0-0' ? 'annulée' : '…');
+function tourHtml() {
+  const T = S.tour; const mine = S.me ? S.me.pseudo.toLowerCase() : '';
+  if (!T) {
+    const list = S.tours === null ? '<div class="spin"></div>' : S.tours.length === 0 ? '<div class="muted small">Aucun tournoi ouvert pour le moment. Crée le premier !</div>'
+      : S.tours.map((r) => `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span><b>${esc(r.name)}</b><div class="muted small">${esc(r.modeLabel)} · par ${esc(r.host)} · ${r.n} inscrit${r.n > 1 ? 's' : ''}${r.status === 'running' ? ' · en cours' : ''}</div></span>${r.status === 'open' ? `<button class="btn sm primary" data-tjoin="${r.id}" ${S.connected ? '' : 'disabled'}>Rejoindre</button>` : ''}</div>`).join('');
+    return `<div class="card"><h3>🏆 Tournois ouverts</h3>${list}<button class="btn sm" id="tRefresh" style="margin-top:4px">↻ Actualiser</button></div>
+      <div class="card"><h3>Créer un tournoi</h3><input class="inp" id="tName" maxlength="30" placeholder="Nom du tournoi" style="margin-bottom:10px">${modeBtns(S.mode)}
+      <div class="muted small" style="margin:8px 0">Les inscrits sont tirés au sort à chaque ronde. Les parties de tournoi ne changent pas ton Elo. Tu lances le tournoi quand tu veux.</div>
+      <button class="btn primary" style="width:100%" id="tCreate" ${S.connected ? '' : 'disabled'}>Créer le tournoi</button></div>`;
+  }
+  const host = T.hostKey === mine;
+  const rank = `<table><tr><th>#</th><th>Joueur</th><th class="n">Pts</th></tr>${T.players.map((p, i) => `<tr class="${p.pseudo.toLowerCase() === mine ? 'me' : ''}"><td>${i + 1}</td><td>${esc(p.pseudo)} <span class="muted small">${p.elo}</span></td><td class="n"><b>${p.pts}</b></td></tr>`).join('')}</table>`;
+  if (T.status === 'open') {
+    return `<div class="card"><h3>🏆 ${esc(T.name)}</h3><div class="muted small" style="margin-bottom:8px">${esc(T.modeLabel)} · organisé par <b>${esc(T.host)}</b></div>
+      <div style="margin-bottom:6px"><b>${T.n}</b> inscrit${T.n > 1 ? 's' : ''}</div>${T.players.map((p) => `<div class="row" style="justify-content:space-between;padding:3px 0"><span>${esc(p.pseudo)}${p.pseudo.toLowerCase() === T.hostKey ? ' 👑' : ''}</span><span class="muted small">${p.elo} Elo</span></div>`).join('')}
+      ${host ? `<button class="btn primary" style="width:100%;margin-top:12px" id="tStart" ${T.n < 2 ? 'disabled' : ''}>▶ Lancer le tournoi${T.n < 2 ? ' (2 joueurs minimum)' : ''}</button><button class="btn danger" style="width:100%;margin-top:8px" id="tLeave">Annuler le tournoi</button>`
+        : `<div class="muted small" style="margin-top:10px">En attente du lancement par ${esc(T.host)}…</div><button class="btn danger" style="width:100%;margin-top:8px" id="tLeave">Quitter le tournoi</button>`}</div>`;
+  }
+  const pairs = T.pairings.map((p) => p.bye ? `<div class="row" style="justify-content:space-between;padding:3px 0"><span>${esc(p.w)}</span><span class="muted small">repos · +1</span></div>` : `<div class="row" style="justify-content:space-between;padding:3px 0"><span>${esc(p.w)} <span class="muted small">vs</span> ${esc(p.b)}</span><b>${tourRes(p.result)}</b></div>`).join('');
+  if (T.status === 'running') {
+    return `<div class="card"><h3>🏆 ${esc(T.name)}</h3><div class="muted small" style="margin-bottom:8px">Ronde <b>${T.round}</b> / ${T.rounds} · ${esc(T.modeLabel)}${T.nextIn ? ' · prochaine ronde dans quelques secondes…' : ''}</div>${pairs}</div><div class="card"><h3>Classement</h3>${rank}</div>`;
+  }
+  return `<div class="card"><h3>🏆 ${esc(T.name)} · terminé</h3><div style="margin-bottom:8px">🥇 <b>${esc(T.players[0] ? T.players[0].pseudo : '—')}</b></div>${rank}<button class="btn" style="width:100%;margin-top:10px" id="tClose">Fermer</button></div>`;
+}
+function wireTour(side) {
+  const q = (id) => $(id);
+  if (q('tName')) { q('tName').value = S.tourName || ''; q('tName').oninput = () => { S.tourName = q('tName').value; }; }
+  if (q('tRefresh')) q('tRefresh').onclick = () => send({ t: 'tour_list' });
+  if (q('tCreate')) q('tCreate').onclick = () => { send({ t: 'tour_create', name: S.tourName, mode: S.mode }); S.tourName = ''; };
+  if (q('tStart')) q('tStart').onclick = () => send({ t: 'tour_start', id: S.tour.id });
+  if (q('tLeave')) q('tLeave').onclick = () => send({ t: 'tour_leave' });
+  if (q('tClose')) q('tClose').onclick = () => { S.tour = null; send({ t: 'tour_list' }); renderSide(); };
+  side.querySelectorAll('[data-tjoin]').forEach((b) => b.onclick = () => send({ t: 'tour_join', id: Number(b.dataset.tjoin) }));
 }
 let resignArmed = 0;
 function renderGamePanel(side) {
@@ -933,7 +1103,10 @@ function coachCard(g) {
   const canHint = !g.coachOff && !g.over && S.chess.turn() === g.color;
   return `<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>🎓 Coach</b><span class="muted small">Niveau estimé : <b>${T.n ? T.elo + ' Elo' : 'à déterminer'}</b></span></div>${v}${hint}
     <div class="muted small" style="margin-top:8px">★ ${cnt('best')} · ✓ ${cnt('exc')} · • ${cnt('good')} · ?! ${cnt('inac')} · ? ${cnt('mis')} · ?? ${cnt('blu')}</div>
-    <button class="btn sm" id="hintBtn" style="margin-top:8px" ${canHint ? '' : 'disabled style="opacity:.5;margin-top:8px"'}>💡 Indice${g.hint && g.hint.stage === 1 ? ' (montrer le coup)' : ''}</button></div>`;
+    <div class="row aids" style="margin-top:10px;gap:6px;flex-wrap:wrap"><span class="muted small" style="width:100%">Aides (à activer si tu veux)</span>
+      <button class="btn sm ${S.trEval ? 'primary' : ''}" id="trEvBtn">📊 Barre d'avantage : ${S.trEval ? 'oui' : 'non'}</button>
+      <button class="btn sm ${S.trBest ? 'primary' : ''}" id="trBestBtn">🎯 Meilleur coup : ${S.trBest ? 'oui' : 'non'}</button>
+      <button class="btn sm" id="hintBtn" ${canHint ? '' : 'disabled'} ${canHint ? '' : 'style="opacity:.5"'}>💡 Indice${g.hint && g.hint.stage === 1 ? ' (montrer le coup)' : ''}</button></div></div>`;
 }
 function renderBotPanel(side) {
   const g = S.game; const sans = g.sans || [];
@@ -947,6 +1120,8 @@ function renderBotPanel(side) {
   const mc = $('movesCard'); if (mc) mc.scrollTop = mc.scrollHeight;
   $('flipBtn').onclick = () => { S.flip = !S.flip; renderBoard(); renderBars(); };
   if ($('hintBtn')) $('hintBtn').onclick = () => coachHint(g);
+  if ($('trEvBtn')) $('trEvBtn').onclick = () => { S.trEval = !S.trEval; try { localStorage.setItem('sc_treval', S.trEval ? '1' : '0'); } catch (e) { /* ok */ } EV.last = ''; evUpdate(); renderSide(); };
+  if ($('trBestBtn')) $('trBestBtn').onclick = () => { S.trBest = !S.trBest; try { localStorage.setItem('sc_trbest', S.trBest ? '1' : '0'); } catch (e) { /* ok */ } S.engArrow = null; EV.last = ''; renderMarks(); evUpdate(); renderSide(); };
   $('undoBtn').onclick = () => {
     if (!canUndo) return; send({ t: 'bot_undo' }); S.chess.undo(); S.chess.undo(); g.sans.splice(-2); g.plies -= 2; S.engArrow = null; if (g.train) { g.coach = g.coach.filter((c) => c.ply <= g.sans.length); g.hint = null; }
     const h = S.chess.history({ verbose: true }); g.last = h.length ? { from: h[h.length - 1].from, to: h[h.length - 1].to } : null; S.sel = null; S.legal = []; S.pre = null; g.clocksAt = Date.now(); renderAll();
