@@ -174,3 +174,5 @@ a.who{color:var(--text);cursor:pointer;text-decoration:none}a.who:hover{color:va
 .opening{font-size:14px;padding:2px 4px;min-height:0}
 .opening:empty{display:none}
 .aids .btn.primary{background:var(--accent2)}
+@media(max-width:900px){.bwrap:has(.evalbar:not(.hidden)){margin-left:28px}}
+.caps .cs .pc{width:22px;height:22px}
