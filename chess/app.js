@@ -217,6 +217,7 @@ function onChat(m) {
 function onMove(m) {
   const g = S.game; if (!g || g.id !== m.id) return;
   const mine = !g.spec && (m.plies % 2 === 1 ? 'w' : 'b') === g.color;
+  if (g.spec) g.prevFen = S.chess.fen();
   const same = S.chess.fen() === m.fen;
   if (!same) { S.chess.load(m.fen); if (!mine) S.anim = mkAnim(m.from, m.to); }
   g.sans = (g.sans || []).slice(0, m.plies - 1).concat([m.san]);
@@ -270,7 +271,7 @@ function renderBoard() {
   const last = g && g.last ? [g.last.from, g.last.to] : [];
   let chk = null;
   if (S.chess.inCheck()) { const t = S.chess.turn(); for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) { const p = brd[r][c]; if (p && p.type === 'k' && p.color === t) chk = sqName(c, r); } }
-  let html = '';
+  const bdg = badgeInfo(); let html = '';
   for (let i = 0; i < 64; i++) {
     let r = Math.floor(i / 8), c = i % 8;
     if (S.flip) { r = 7 - r; c = 7 - c; }
@@ -279,7 +280,7 @@ function renderBoard() {
     const legalT = S.legal.find((m) => m.to === n);
     const cls = ['sq', light ? 'l' : 'd', last.includes(n) ? 'hl' : '', S.sel === n ? 'sel' : '', chk === n ? 'chk' : '', S.pre && (S.pre.from === n || S.pre.to === n) ? 'pre' : ''].join(' ');
     const dragging = S.drag && S.drag.moved && S.drag.from === n;
-    html += `<div class="${cls}" data-sq="${n}">${(i % 8 === 0) ? `<span class="co rk">${8 - r}</span>` : ''}${(i >= 56) ? `<span class="co f">${files[c]}</span>` : ''}${p ? `<span class="pw" style="${dragging ? 'opacity:.25' : ''}">${glyph(p.type, p.color)}</span>` : ''}${legalT ? (p ? '<span class="ring"></span>' : '<span class="dot"></span>') : ''}</div>`;
+    html += `<div class="${cls}" data-sq="${n}">${(i % 8 === 0) ? `<span class="co rk">${8 - r}</span>` : ''}${(i >= 56) ? `<span class="co f">${files[c]}</span>` : ''}${p ? `<span class="pw" style="${dragging ? 'opacity:.25' : ''}">${glyph(p.type, p.color)}</span>` : ''}${legalT ? (p ? '<span class="ring"></span>' : '<span class="dot"></span>') : ''}${bdg && bdg.to === n && RV_CLS[bdg.cls] ? `<span class="mb" title="${RV_CLS[bdg.cls].n}" style="background:${RV_CLS[bdg.cls].col}">${RV_CLS[bdg.cls].sym}</span>` : ''}</div>`;
   }
   b.innerHTML = html;
   if (S.anim) { const an = S.anim; S.anim = null; flyPiece(an.from, an.to); if (an.rook) flyPiece(an.rook.from, an.rook.to); }
@@ -511,7 +512,7 @@ function wireChat() {
 }
 // ------------------------------------------------------------ barre d'avantage (réservée aux spectateurs : jamais pendant ta propre partie)
 const SF_URL = 'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js';
-const EV = { w: null, ready: false, busy: false, want: null, cur: null, fail: false, last: '', pct: 50, label: '0.0' };
+const EV = { db: {}, lastCp: null, lastD: 0, w: null, ready: false, busy: false, want: null, cur: null, fail: false, last: '', pct: 50, label: '0.0' };
 function evEngine() {
   if (EV.w || EV.fail) return;
   try {
@@ -529,18 +530,38 @@ function evMsg(l) {
     const d = /depth (\d+)/.exec(l), m = /score (cp|mate) (-?\d+)/.exec(l);
     if (!m || !d || Number(d[1]) < 5) return;
     const v = Number(m[2]) * (EV.cur.turn === 'w' ? 1 : -1);
+    EV.lastCp = m[1] === 'mate' ? (v > 0 ? 3000 - Math.abs(v) * 10 : -3000 + Math.abs(v) * 10) : v; EV.lastD = Number(d[1]);
     if (m[1] === 'mate') { EV.pct = v > 0 ? 100 : 0; EV.label = 'M' + Math.abs(Number(m[2])); }
     else { EV.pct = Math.max(2, Math.min(98, 100 / (1 + Math.pow(10, -v / 400)))); EV.label = (Math.abs(v) / 100).toFixed(1); }
     EV.white = v >= 0; evPaint();
   } else if (l.startsWith('bestmove')) {
     const mv = l.split(' ')[1]; const g = S.game;
+    if (EV.cur && EV.lastCp !== null) { if (Object.keys(EV.db).length > 300) EV.db = {}; EV.db[EV.cur.fen] = { cp: EV.lastCp, best: mv, d: EV.lastD }; specBadgeUpdate(); }
     if (EV.cur && mv && mv !== '(none)' && S.bestOn && g && g.spec && !g.rev && !g.over && EV.cur.fen === S.chess.fen()) { S.engArrow = { f: mv.slice(0, 2), t: mv.slice(2, 4) }; renderMarks(); }
     EV.busy = false; evNext();
   }
 }
+function specBadgeUpdate() { // pastille « type de coup » pour les spectateurs, calculée avec les évaluations Stockfish des deux positions
+  const g = S.game; if (!g || !g.spec || g.rev || !g.last || !g.prevFen || !g.sans || !g.sans.length) return;
+  const after = S.chess.fen(); if (g.spBadge && g.spBadge.fen === after) return;
+  const A = EV.db[g.prevFen]; let B = EV.db[after]; const color = S.chess.turn() === 'w' ? 'b' : 'w';
+  if (S.chess.isCheckmate()) B = { cp: color === 'w' ? 3000 : -3000, best: null, d: 99 };
+  if (!A || !B || A.d < 8 || B.d < 8) return;
+  const san = g.sans[g.sans.length - 1]; const pr = /=([QRBN])/.exec(san);
+  const e0 = color === 'w' ? A.cp : -A.cp, e1 = color === 'w' ? B.cp : -B.cp;
+  const isBest = A.best === g.last.from + g.last.to + (pr ? pr[1].toLowerCase() : '') || S.chess.isCheckmate();
+  const cls = rvClassify(isBest ? 0 : Math.max(0, wpct(e0) - wpct(e1)), isBest);
+  g.spBadge = { fen: after, to: g.last.to, cls }; renderBoard();
+}
+function badgeInfo() {
+  const g = S.game; if (!g) return null;
+  if (g.rev && S.rev && S.rev.cls && S.rev.idx > 0) return { to: S.rev.mv[S.rev.idx - 1].to, cls: S.rev.cls[S.rev.idx - 1] };
+  if (g.spec && !g.rev && g.spBadge && g.spBadge.fen === S.chess.fen()) return g.spBadge;
+  return null;
+}
 function evNext() {
   if (!EV.w || !EV.ready || EV.busy || !EV.want) return;
-  const fen = EV.want; EV.want = null; EV.cur = { fen, turn: fen.split(' ')[1] }; EV.busy = true;
+  const fen = EV.want; EV.want = null; EV.cur = { fen, turn: fen.split(' ')[1] }; EV.busy = true; EV.lastCp = null; EV.lastD = 0;
   EV.w.postMessage('position fen ' + fen); EV.w.postMessage('go movetime 1000');
 }
 function evFallback() { // sans moteur : on compte le matériel
@@ -1090,5 +1111,5 @@ function start() {
   if (!S.session) { try { const s = JSON.parse(localStorage.getItem('sc_session') || 'null'); if (s && tokenValid(s.token)) S.session = s; } catch (e) { /* ok */ } }
   if (S.session) start(); else showLogin('');
 })();
-window.__S = S; // pour les tests
+window.__S = S; window.__EV = EV; // pour les tests
  
