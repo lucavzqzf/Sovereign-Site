@@ -368,7 +368,7 @@ function firePre() {
   if (!p || !g || g.over || g.spec || S.chess.turn() !== g.color) { renderBoard(); return; }
   const mv = S.chess.moves({ square: p.from, verbose: true }).find((m) => m.to === p.to);
   if (!mv) { renderBoard(); return; }
-  S.legal = [mv]; commitMove(p.from, p.to, mv.promotion ? 'q' : undefined, false);
+  S.legal = [mv]; if (mv.promotion) askPromotion(p.from, p.to, false); else commitMove(p.from, p.to, undefined, false);
 }
 $('board').addEventListener('pointerdown', (e) => {
   const el = e.target.closest('.sq'); if (!el) return;
@@ -424,15 +424,18 @@ function commitMove(from, to, promotion, anim) {
   renderBoard();
   if (S.game.bot) botPlayed(r); else send({ t: 'move', from, to, promotion });
 }
-function askPromotion(from, to, anim) {
-  const g = S.game; const col = g.color;
+function askPromotion(from, to, anim) { // fenêtre au centre : on choisit la pièce (clic ou touche D / T / F / C)
+  const g = S.game; const col = g.color; document.querySelectorAll('.promo,.promobk').forEach((e) => e.remove());
+  const bk = document.createElement('div'); bk.className = 'promobk';
   const box = document.createElement('div'); box.className = 'promo';
-  const bd = $('board').getBoundingClientRect(); const sz = bd.width / 8;
-  let c = files.indexOf(to[0]); if (S.flip) c = 7 - c;
-  box.style.left = bd.left + window.scrollX + c * sz + 'px'; box.style.top = bd.top + window.scrollY + (S.flip ? bd.height - sz * 4 : 0) + 'px';
-  box.style.position = 'absolute';
-  ['q', 'n', 'r', 'b'].forEach((t) => { const bt = document.createElement('button'); bt.innerHTML = glyph(t, col); bt.onclick = () => { box.remove(); bk.remove(); commitMove(from, to, t, anim); }; box.appendChild(bt); });
-  const bk = document.createElement('div'); bk.style.cssText = 'position:fixed;inset:0;z-index:25'; bk.onclick = () => { box.remove(); bk.remove(); S.sel = null; S.legal = []; renderBoard(); };
+  const close = () => { document.removeEventListener('keydown', kd); box.remove(); bk.remove(); };
+  const pick = (t) => { close(); commitMove(from, to, t, anim); };
+  const kd = (e) => { const k = e.key.toLowerCase(); const m = { d: 'q', q: 'q', t: 'r', r: 'r', f: 'b', b: 'b', c: 'n', n: 'n' }[k]; if (m) { e.preventDefault(); pick(m); } else if (k === 'escape') { close(); S.sel = null; S.legal = []; renderBoard(); } };
+  box.innerHTML = '<div class="promot">Promotion : choisis ta pièce</div><div class="promor"></div>';
+  const row = box.querySelector('.promor');
+  [['q', 'Dame'], ['r', 'Tour'], ['b', 'Fou'], ['n', 'Cavalier']].forEach(([t, n]) => { const bt = document.createElement('button'); bt.title = n; bt.innerHTML = glyph(t, col) + '<span class="muted small">' + n + '</span>'; bt.onclick = () => pick(t); row.appendChild(bt); });
+  bk.onclick = () => { close(); S.sel = null; S.legal = []; renderBoard(); };
+  document.addEventListener('keydown', kd);
   document.body.appendChild(bk); document.body.appendChild(box);
 }
 
