@@ -56,10 +56,20 @@
   $('logout').onclick = () => { localStorage.removeItem(KEY); location.reload(); };
 
   // ---------- Salle de classe 2D ----------
-  const W = 1000, H = 625, SIZE = 28, SPEED = 230;   // vitesse en pixels par seconde
+  let SIZE = 28, SPEED = 230;
+  const W = 1000, H = 625, WORLD_W = 1677, WORLD_H = 938;   // vitesse en pixels par seconde
   const bg = new Image(); bg.src = 't%C3%A9l%C3%A9chargement.png?v=1';
   const M = window.LOBBY_MASK, maskBytes = Uint8Array.from(atob(M.data), c => c.charCodeAt(0));
+  const MM = window.MAP_MASK, mapCells = new Uint8Array(MM.w * MM.h);
+  { let p = 0, on = 0; for (const r of MM.runs.split(',')) { const n = +r; if (on) mapCells.fill(1, p, p + n); p += n; on ^= 1; } }
+  const mapImg = new Image(); mapImg.src = 'carte.png?v=1';
+  function mapWalkable(x, y) {
+    const i = Math.floor(x / MM.cell), j = Math.floor(y / MM.cell);
+    if (i < 0 || j < 0 || i >= MM.w || j >= MM.h) return false;
+    return mapCells[j * MM.w + i] === 1;
+  }
   function walkable(x, y) {
+    if (phase === 'playing') return mapWalkable(x, y);
     const i = Math.floor(x / M.cell), j = Math.floor(y / M.cell);
     if (i < 0 || j < 0 || i >= M.w || j >= M.h) return false;
     const n = j * M.w + i;
@@ -68,7 +78,7 @@
   const me = { x: 500, y: 165, c: null, f: 1, mv: false };   // position = centre du personnage, c = couleur choisie
   const COLORS = ['#d92b2b', '#2b45d9', '#1f9d3a', '#f06ab8', '#f08a1c', '#f2e04a', '#3a4350', '#e6ecf5', '#7a3fc4', '#35e0d0'];
   const COMPUTER = { x: 850, y: 150 }, REACH = 130;   // ordinateur pour choisir sa couleur
-  const nearComputer = () => Math.hypot(me.x - COMPUTER.x, me.y - COMPUTER.y) <= REACH;
+  const nearComputer = () => phase !== 'playing' && Math.hypot(me.x - COMPUTER.x, me.y - COMPUTER.y) <= REACH;
 
   // ---------- État de la partie ----------
   let screen = 'menu';                       // 'menu' (liste des parties) ou 'room' (dans une partie)
@@ -98,6 +108,7 @@
       else if (m.t === 'auth_fail') { localStorage.removeItem(KEY); netStatus = m.error; ws.onclose = null; setTimeout(() => location.reload(), 1500); }
       else if (m.t === 'replaced') { netStatus = 'Ce compte est ouvert ailleurs.'; ws.onclose = null; toMenu('Ce compte est ouvert ailleurs.'); }
       else if (m.t === 'full') { netStatus = 'Le serveur est plein.'; ws.onclose = null; toMenu('Le serveur est plein.'); }
+      else if (m.t === 'pos') { me.x = m.x; me.y = m.y; others.forEach(o => { o.x = o.tx; o.y = o.ty; }); }
       else if (m.t === 'state' && screen === 'room') {
         const present = new Set();
         m.players.forEach(p => {
@@ -288,7 +299,7 @@
   }
 
   // ---------- Personnage : une image de base recolorée en 10 couleurs ----------
-  const CH = 44;                                  // hauteur du personnage à l'écran (pixels)
+  let CH = 44;                                  // hauteur du personnage à l'écran (pixels)
   const charImg = new Image(); charImg.src = 'personnage.png?v=1';
   const tints = {};
   function tinted(ci) {
@@ -330,12 +341,22 @@
 
   function draw(ctx, pseudo) {
     ctx.clearRect(0, 0, W, H);
-    if (bg.complete && bg.naturalWidth) ctx.drawImage(bg, 0, 0, W, H);
+    const inMap = screen === 'room' && phase === 'playing';
+    CH = inMap ? 34 : 44; SIZE = inMap ? 16 : 28; SPEED = inMap ? 190 : 230;
+    let camx = 0, camy = 0;
+    if (inMap) {                                   // la caméra suit le joueur sur la grande carte
+      camx = Math.min(Math.max(me.x - W / 2, 0), WORLD_W - W); camy = Math.min(Math.max(me.y - H / 2, 0), WORLD_H - H);
+      ctx.fillStyle = '#15171f'; ctx.fillRect(0, 0, W, H);
+      ctx.save(); ctx.translate(-Math.round(camx), -Math.round(camy));
+      if (mapImg.complete && mapImg.naturalWidth) ctx.drawImage(mapImg, 0, 0, WORLD_W, WORLD_H);
+    } else if (bg.complete && bg.naturalWidth) ctx.drawImage(bg, 0, 0, W, H);
     else { ctx.fillStyle = '#2b2f3a'; ctx.fillRect(0, 0, W, H); }
     if (screen !== 'room') return;
     const iAmImp = role === 'impostor';
-    others.forEach((o, name) => drawPlayer(ctx, o.x, o.y, name, o.c, iAmImp && peek() && mates.includes(name) ? '#ff6b6b' : '#fff', o.f, o.mv));
-    drawPlayer(ctx, me.x, me.y, pseudo, me.c, iAmImp && peek() ? '#ff6b6b' : '#fff', me.f, me.mv);
+    const all = [...others.entries()].map(([n, o]) => ({ n, o, y: o.y })).concat([{ n: pseudo, o: me, y: me.y, me: true }]).sort((p, q) => p.y - q.y);
+    all.forEach(e => e.me ? drawPlayer(ctx, me.x, me.y, pseudo, me.c, iAmImp && peek() ? '#ff6b6b' : '#fff', me.f, me.mv)
+      : drawPlayer(ctx, e.o.x, e.o.y, e.n, e.o.c, iAmImp && peek() && mates.includes(e.n) ? '#ff6b6b' : '#fff', e.o.f, e.o.mv));
+    if (inMap) ctx.restore();
     if (nearComputer() && !panel) {
       const txt = 'Appuie sur E : ordinateur (choisir ma couleur)'; ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'center'; ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText(txt, W / 2, H - 20); ctx.fillStyle = '#ffe36b'; ctx.fillText(txt, W / 2, H - 20);
