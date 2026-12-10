@@ -173,10 +173,10 @@ function handle(m) {
     case 'games': S.games = m.rows; if (S.tab === 'watch' && !(S.game && !S.game.over)) renderSide(); break;
     case 'spec_start': startSpec(m); break;
     case 'react': onReact(m); break;
-    case 'tokens': S.tokens = m.tokens; break;
+    case 'tokens': S.tokens = m.tokens; renderChip(); break;
     case 'bets': if (S.game && S.game.id === m.id) { S.bets = m; paintBets(); } break;
-    case 'bet_ok': S.myBet = { side: m.side, amt: m.amt }; S.tokens = m.tokens; paintBets(); break;
-    case 'bet_result': S.tokens = m.tokens; S.myBet = null; toast(m.refund ? `Pari remboursé : ${m.back} 🪙` : m.back > 0 ? `🎉 Pari gagné : +${m.back - m.bet} 🪙 (total ${m.tokens})` : `Pari perdu : -${m.bet} 🪙 (il te reste ${m.tokens})`); break;
+    case 'bet_ok': S.myBet = { side: m.side, amt: m.amt }; S.tokens = m.tokens; renderChip(); paintBets(); toast(`Pari pris : ${m.amt} 🪙 sur ${m.side === 'w' ? 'les Blancs' : 'les Noirs'}`); break;
+    case 'bet_result': S.tokens = m.tokens; S.myBet = null; renderChip(); toast(m.refund ? `Pari remboursé : ${m.back} 🪙` : m.back > 0 ? `🎉 Pari gagné : +${m.back - m.bet} 🪙 (total ${m.tokens})` : `Pari perdu : -${m.bet} 🪙 (il te reste ${m.tokens})`); break;
     case 'champ': S.champ = m.champ || ''; renderBars(); if (!S.game || S.game.over) renderSide(); break;
     case 'spec_move': onMove(m); break;
     case 'spec_over': onOver(m); break;
@@ -215,6 +215,7 @@ function startSpec(m) {
   S.chatP = m.chat || []; S.chatS = m.chatS || [];
   S.pre = null; S.marks = { sq: {}, ar: [] }; S.flip = false; S.sel = null; S.legal = []; S.queue = null; S.pendingMove = false; S.drawIn = S.drawOut = false;
   $('overlay').innerHTML = ''; renderAll();
+  if (betsOpen(S.game) && !S.myBet) betAsk();
 }
 function leaveSpec() {
   send({ t: 'unspectate' }); S.game = null; S.chess = new Chess(); S.chatS = []; S.chatP = []; S.flip = false; $('overlay').innerHTML = ''; renderAll();
@@ -624,7 +625,7 @@ setInterval(tickClocks, 100);
 function renderChip() {
   const el = $('meChip'); if (!S.me) return;
   el.classList.remove('hidden');
-  el.innerHTML = `${avatarHtml(S.me.pseudo)}<div><div style="font-weight:700;line-height:1.1">${esc(S.me.pseudo)}</div><div class="small"><span class="elo">${S.me.elo}</span> Elo</div></div><button class="btn sm" id="logoutBtn" style="margin-left:8px">Quitter</button>`;
+  el.innerHTML = `${avatarHtml(S.me.pseudo)}<div><div style="font-weight:700;line-height:1.1">${esc(S.me.pseudo)}</div><div class="small"><span class="elo">${S.me.elo}</span> Elo${S.tokens != null ? ` · 🪙 <b>${S.tokens}</b>` : ''}</div></div><button class="btn sm" id="logoutBtn" style="margin-left:8px">Quitter</button>`;
   $('logoutBtn').onclick = () => logout('');
   hydrateAvatars();
 }
@@ -746,26 +747,41 @@ function evUpdate() {
   EV.want = fen; if (EV.busy && EV.w) EV.w.postMessage('stop'); else evNext();
   evPaint();
 }
-const BET_AMTS = [10, 25, 50, 100];
-function betHtml() { // pronostic des spectateurs : barre pour tous, mise pour les spectateurs (avant le début de la partie)
+const BET_MAX_PLIES = 4; // les paris restent ouverts pendant les 4 premiers coups
+const betsOpen = (g) => !!(g && g.spec && !g.over && (g.sans || []).length < BET_MAX_PLIES);
+function betHtml() { // pronostic des spectateurs : barre pour tous, bouton de mise pour les spectateurs
   const g = S.game; if (!g || g.bot) return '';
   const b = S.bets || { w: { n: 0, amt: 0 }, b: { n: 0, amt: 0 } }; const tot = b.w.n + b.b.n;
   const pw = tot ? Math.round((b.w.n * 100) / tot) : 50;
   const bar = tot ? `<div class="vbar"><i style="width:${pw}%"></i></div><div class="row" style="justify-content:space-between"><span>⚪ ${pw}%</span><span class="muted small">${tot} vote${tot > 1 ? 's' : ''} · ${b.w.amt + b.b.amt} 🪙</span><span>${100 - pw}% ⚫</span></div>` : '<div class="muted small">Personne n\'a encore voté.</div>';
   let box = '';
   if (g.spec) {
-    const open = (g.sans || []).length < 2 && !g.over;
     const tk = S.tokens == null ? '…' : S.tokens;
     if (S.myBet) box = `<div class="small" style="margin-top:8px">Ton pari : <b>${S.myBet.amt} 🪙</b> sur ${S.myBet.side === 'w' ? '⚪ ' + esc(g.white.pseudo) : '⚫ ' + esc(g.black.pseudo)}</div>`;
-    else if (open) box = `<div class="muted small" style="margin:8px 0 4px">Ta mise · tu as 🪙 ${tk} jetons</div><div class="row" style="gap:6px;flex-wrap:wrap">${BET_AMTS.map((a) => `<button class="btn sm${S.betAmt === a ? ' primary' : ''}" data-bamt="${a}" ${S.tokens != null && a > S.tokens ? 'disabled' : ''}>${a}</button>`).join('')}</div><div class="row" style="margin-top:6px;gap:6px"><button class="btn sm" data-bside="w" style="flex:1">⚪ ${esc(g.white.pseudo)}</button><button class="btn sm" data-bside="b" style="flex:1">⚫ ${esc(g.black.pseudo)}</button></div>`;
+    else if (betsOpen(g)) box = `<button class="btn sm primary" id="betOpen" style="width:100%;margin-top:8px">🎲 Parier · 🪙 ${tk} jetons</button>`;
     else box = `<div class="muted small" style="margin-top:8px">Paris fermés (la partie a commencé) · 🪙 ${tk} jetons</div>`;
   }
-  return `<div class="card" style="padding:10px" id="betBar"><div class="muted small" style="margin-bottom:6px">${g.spec ? '🎲 Qui va gagner ? Parie avant le début' : '🎲 Pronostic des spectateurs'}</div>${bar}${box}</div>`;
+  return `<div class="card" style="padding:10px" id="betBar"><div class="muted small" style="margin-bottom:6px">${g.spec ? '🎲 Qui va gagner ? (vote des spectateurs)' : '🎲 Pronostic des spectateurs'}</div>${bar}${box}</div>`;
 }
-function wireBets() {
-  document.querySelectorAll('[data-bamt]').forEach((b) => { b.onclick = () => { S.betAmt = Number(b.dataset.bamt); paintBets(); }; });
-  document.querySelectorAll('[data-bside]').forEach((b) => { b.onclick = () => send({ t: 'bet', side: b.dataset.bside, amt: S.betAmt || 10 }); });
+function betAsk(step) { // fenêtre « Voulez-vous parier ? » puis choix de la mise (au maximum tes jetons)
+  const g = S.game; const ov = $('overlay');
+  if (!g || !g.spec || g.over || S.myBet || !betsOpen(g)) { if (ov.querySelector('[data-bet]')) ov.innerHTML = ''; return; }
+  const tk = S.tokens == null ? 0 : S.tokens;
+  const close = () => { ov.innerHTML = ''; };
+  if (step !== 'form') {
+    ov.innerHTML = `<div class="modal" data-bet="1"><div class="box"><h2>🎲 Voulez-vous parier ?</h2><div class="muted">Tu as 🪙 <b>${tk}</b> jetons. Les paris sont ouverts pendant les premiers coups.</div><div class="row" style="margin-top:20px;justify-content:center"><button class="btn primary" id="baYes">Oui</button><button class="btn" id="baNo">Non</button></div></div></div>`;
+    $('baYes').onclick = () => betAsk('form'); $('baNo').onclick = close; return;
+  }
+  ov.innerHTML = `<div class="modal" data-bet="1"><div class="box"><h2>🎲 Ton pari</h2><div class="muted">Tu as 🪙 <b>${tk}</b> jetons : mise ce que tu veux, jusqu'à ${tk}.</div>
+    <div class="row" style="margin-top:14px;justify-content:center;gap:8px"><input class="inp" id="baAmt" type="number" min="1" max="${tk}" value="${Math.min(10, tk) || ''}" style="width:110px;text-align:center"><button class="btn sm" id="baAll">Tout (${tk})</button></div>
+    <div class="row" style="margin-top:14px;justify-content:center;gap:8px"><button class="btn primary" id="baW">⚪ ${esc(g.white.pseudo)}</button><button class="btn primary" id="baB">⚫ ${esc(g.black.pseudo)}</button></div>
+    <div class="row" style="margin-top:12px;justify-content:center"><button class="btn sm" id="baCancel">Annuler</button></div></div></div>`;
+  $('baAll').onclick = () => { $('baAmt').value = tk; };
+  $('baCancel').onclick = close;
+  const go = (side) => { const amt = Math.floor(Number($('baAmt').value)); if (!(amt >= 1)) { toast('Mise invalide.'); return; } if (amt > tk) { toast('Tu n\'as pas assez de jetons.'); return; } send({ t: 'bet', side, amt }); close(); };
+  $('baW').onclick = () => go('w'); $('baB').onclick = () => go('b');
 }
+function wireBets() { const o = $('betOpen'); if (o) o.onclick = () => betAsk('form'); }
 function paintBets() { const e = $('betBar'); if (e) { e.outerHTML = betHtml(); wireBets(); } }
 function renderSpecPanel(side) {
   const g = S.game; const sans = g.sans || [];
