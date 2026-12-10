@@ -18,7 +18,8 @@ const S = {
   flip: false, tab: 'play', queue: null, incoming: [], outgoing: null, online: null,
   lb: null, hist: null, games: null, chatP: [], chatS: [], draft: { p: '', s: '' }, histWho: null, evalOn: true, mode: getMode(), bestOn: lsGet('sc_best') === '1', engArrow: null, rev: null, botElo: Number(lsGet('sc_botelo')) || 1400, botFree: lsGet('sc_botfree') === '1', playSec: ['online', 'bot', 'train'].includes(lsGet('sc_playsec')) ? lsGet('sc_playsec') : 'online', botCol: lsGet('sc_botcol') || 'r', pre: null, marks: { sq: {}, ar: [] }, mk: null, pendingMove: false, retry: 0, sound: true, drawIn: false, drawOut: false, connected: false,
 };
-S.tour = null; S.tours = null; S.tourName = '';
+S.tour = null; S.tours = null; S.tourName = ''; S.tokens = null; S.bets = null; S.myBet = null; S.betAmt = 10;
+S.hideRx = (() => { try { return localStorage.getItem('sc_hiderx') === '1'; } catch (e) { return false; } })();
 S.trEval = lsGet('sc_treval') === '1'; S.trBest = lsGet('sc_trbest') === '1';
 try { S.sound = localStorage.getItem('sc_sound') !== '0'; S.evalOn = localStorage.getItem('sc_eval') !== '0'; } catch (e) { /* ok */ }
 
@@ -172,6 +173,10 @@ function handle(m) {
     case 'games': S.games = m.rows; if (S.tab === 'watch' && !(S.game && !S.game.over)) renderSide(); break;
     case 'spec_start': startSpec(m); break;
     case 'react': onReact(m); break;
+    case 'tokens': S.tokens = m.tokens; break;
+    case 'bets': if (S.game && S.game.id === m.id) { S.bets = m; paintBets(); } break;
+    case 'bet_ok': S.myBet = { side: m.side, amt: m.amt }; S.tokens = m.tokens; paintBets(); break;
+    case 'bet_result': S.tokens = m.tokens; S.myBet = null; toast(m.refund ? `Pari remboursé : ${m.back} 🪙` : m.back > 0 ? `🎉 Pari gagné : +${m.back - m.bet} 🪙 (total ${m.tokens})` : `Pari perdu : -${m.bet} 🪙 (il te reste ${m.tokens})`); break;
     case 'champ': S.champ = m.champ || ''; renderBars(); if (!S.game || S.game.over) renderSide(); break;
     case 'spec_move': onMove(m); break;
     case 'spec_over': onOver(m); break;
@@ -197,7 +202,7 @@ function handle(m) {
 
 // ------------------------------------------------------------ partie
 function startGame(m) {
-  S.chess.load(m.fen);
+  S.chess.load(m.fen); S.bets = m.bets || null; S.myBet = null;
   S.game = { ...m, over: null, sans: m.moves || [], clocksAt: Date.now() };
   S.pre = null; S.marks = { sq: {}, ar: [] }; S.flip = m.color === 'b'; S.sel = null; S.legal = []; S.queue = null; S.outgoing = null; S.incoming = []; S.pendingMove = false;
   S.drawIn = !!m.drawOffer && m.drawOffer !== m.color; S.drawOut = !!m.drawOffer && m.drawOffer === m.color;
@@ -205,7 +210,7 @@ function startGame(m) {
   $('overlay').innerHTML = ''; renderBanner(); renderAll(); sMove();
 }
 function startSpec(m) {
-  S.chess.load(m.fen);
+  S.chess.load(m.fen); S.bets = m.bets || null; S.myBet = m.mybet || null; if (m.tokens != null) S.tokens = m.tokens;
   S.game = { ...m, color: 'w', spec: true, over: null, sans: m.moves || [], clocksAt: Date.now() };
   S.chatP = m.chat || []; S.chatS = m.chatS || [];
   S.pre = null; S.marks = { sq: {}, ar: [] }; S.flip = false; S.sel = null; S.legal = []; S.queue = null; S.pendingMove = false; S.drawIn = S.drawOut = false;
@@ -217,6 +222,7 @@ function leaveSpec() {
 const REACTS = ['👍', '👏', '😮', '😂', '🔥', '😢', '❤️', '🤯', '🎉', '♟️'];
 function onReact(m) { // emoji d'un spectateur : il flotte sur le plateau, pour les joueurs comme pour les spectateurs
   const g = S.game; if (!g || (g.id !== m.id && g.srvId !== m.id) || !REACTS.includes(m.emoji)) return;
+  if (S.hideRx && !g.spec) return; // le joueur a masqué les emojis
   const w = document.querySelector('.bwrap'); if (!w) return;
   const el = document.createElement('div'); el.className = 'rx'; el.style.left = 8 + Math.random() * 78 + '%';
   el.innerHTML = `<span>${m.emoji}</span><small>${esc(m.from)}</small>`; w.appendChild(el); setTimeout(() => el.remove(), 3200);
@@ -740,13 +746,35 @@ function evUpdate() {
   EV.want = fen; if (EV.busy && EV.w) EV.w.postMessage('stop'); else evNext();
   evPaint();
 }
+const BET_AMTS = [10, 25, 50, 100];
+function betHtml() { // pronostic des spectateurs : barre pour tous, mise pour les spectateurs (avant le début de la partie)
+  const g = S.game; if (!g || g.bot) return '';
+  const b = S.bets || { w: { n: 0, amt: 0 }, b: { n: 0, amt: 0 } }; const tot = b.w.n + b.b.n;
+  const pw = tot ? Math.round((b.w.n * 100) / tot) : 50;
+  const bar = tot ? `<div class="vbar"><i style="width:${pw}%"></i></div><div class="row" style="justify-content:space-between"><span>⚪ ${pw}%</span><span class="muted small">${tot} vote${tot > 1 ? 's' : ''} · ${b.w.amt + b.b.amt} 🪙</span><span>${100 - pw}% ⚫</span></div>` : '<div class="muted small">Personne n\'a encore voté.</div>';
+  let box = '';
+  if (g.spec) {
+    const open = (g.sans || []).length < 2 && !g.over;
+    const tk = S.tokens == null ? '…' : S.tokens;
+    if (S.myBet) box = `<div class="small" style="margin-top:8px">Ton pari : <b>${S.myBet.amt} 🪙</b> sur ${S.myBet.side === 'w' ? '⚪ ' + esc(g.white.pseudo) : '⚫ ' + esc(g.black.pseudo)}</div>`;
+    else if (open) box = `<div class="muted small" style="margin:8px 0 4px">Ta mise · tu as 🪙 ${tk} jetons</div><div class="row" style="gap:6px;flex-wrap:wrap">${BET_AMTS.map((a) => `<button class="btn sm${S.betAmt === a ? ' primary' : ''}" data-bamt="${a}" ${S.tokens != null && a > S.tokens ? 'disabled' : ''}>${a}</button>`).join('')}</div><div class="row" style="margin-top:6px;gap:6px"><button class="btn sm" data-bside="w" style="flex:1">⚪ ${esc(g.white.pseudo)}</button><button class="btn sm" data-bside="b" style="flex:1">⚫ ${esc(g.black.pseudo)}</button></div>`;
+    else box = `<div class="muted small" style="margin-top:8px">Paris fermés (la partie a commencé) · 🪙 ${tk} jetons</div>`;
+  }
+  return `<div class="card" style="padding:10px" id="betBar"><div class="muted small" style="margin-bottom:6px">${g.spec ? '🎲 Qui va gagner ? Parie avant le début' : '🎲 Pronostic des spectateurs'}</div>${bar}${box}</div>`;
+}
+function wireBets() {
+  document.querySelectorAll('[data-bamt]').forEach((b) => { b.onclick = () => { S.betAmt = Number(b.dataset.bamt); paintBets(); }; });
+  document.querySelectorAll('[data-bside]').forEach((b) => { b.onclick = () => send({ t: 'bet', side: b.dataset.bside, amt: S.betAmt || 10 }); });
+}
+function paintBets() { const e = $('betBar'); if (e) { e.outerHTML = betHtml(); wireBets(); } }
 function renderSpecPanel(side) {
   const g = S.game; const sans = g.sans || [];
   let rows = '';
   for (let i = 0; i < sans.length; i += 2) rows += `<span class="no">${i / 2 + 1}.</span><span class="m ${i === sans.length - 1 ? 'cur' : ''}">${esc(sans[i])}</span><span class="m ${i + 1 === sans.length - 1 ? 'cur' : ''}">${sans[i + 1] ? esc(sans[i + 1]) : ''}</span>`;
   side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">👁 Tu regardes · ${g.specs || 1} spectateur${(g.specs || 1) > 1 ? 's' : ''}</button></div><div class="pane">
     <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)} <span class="muted small">${g.white.elo}</span></b><span class="muted small">contre</span><b>${esc(g.black.pseudo)} <span class="muted small">${g.black.elo}</span></b></div></div>
-    <div class="card" style="padding:10px"><div class="muted small" style="margin-bottom:6px">Réagir (tout le monde le voit)</div><div class="row" style="gap:6px;flex-wrap:wrap">${REACTS.map((e) => `<button class="btn sm rxb" data-rx="${e}">${e}</button>`).join('')}</div></div>
+    ${betHtml()}
+    <div class="card" style="padding:10px"><div class="muted small" style="margin-bottom:6px">Réagir (tout le monde le voit) · tu peux spammer 😄</div><div class="row" style="gap:6px;flex-wrap:wrap">${REACTS.map((e) => `<button class="btn sm rxb" data-rx="${e}">${e}</button>`).join('')}</div></div>
     <div class="row acts"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="evTog">📊 Avantage : ${S.evalOn ? 'oui' : 'non'}</button><button class="btn" id="bestTog">🎯 Meilleur coup : ${S.bestOn ? 'oui' : 'non'}</button><button class="btn danger" id="specLeave">Quitter</button></div>
     <div class="card" style="max-height:140px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
     ${chatBox('p', 'Discussion des joueurs', false)}
@@ -755,6 +783,7 @@ function renderSpecPanel(side) {
   $('flipBtn').onclick = () => { S.flip = !S.flip; renderBoard(); renderBars(); };
   $('specLeave').onclick = leaveSpec;
   side.querySelectorAll('[data-rx]').forEach((b) => b.onclick = () => send({ t: 'react', emoji: b.dataset.rx }));
+  wireBets();
   $('bestTog').onclick = () => { S.bestOn = !S.bestOn; try { localStorage.setItem('sc_best', S.bestOn ? '1' : '0'); } catch (e) { /* ok */ } S.engArrow = null; EV.last = ''; renderMarks(); evUpdate(); renderSide(); };
   $('evTog').onclick = () => { S.evalOn = !S.evalOn; try { localStorage.setItem('sc_eval', S.evalOn ? '1' : '0'); } catch (e) { /* ok */ } EV.last = ''; evUpdate(); renderSide(); };
 }
@@ -896,13 +925,15 @@ function renderGamePanel(side) {
   for (let i = 0; i < sans.length; i += 2) rows += `<span class="no">${i / 2 + 1}.</span><span class="m ${i === sans.length - 1 ? 'cur' : ''}">${esc(sans[i])}</span><span class="m ${i + 1 === sans.length - 1 ? 'cur' : ''}">${sans[i + 1] ? esc(sans[i + 1]) : ''}</span>`;
   side.innerHTML = `<div class="tabs"><button class="on" style="cursor:default">Partie en cours</button></div><div class="pane">
     <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><b>${esc(g.white.pseudo)}</b><span class="muted small">contre</span><b>${esc(g.black.pseudo)}</b></div><div class="muted small" style="text-align:center;margin-top:4px">${modeName(g.mode)} · classée</div></div>
+    ${betHtml()}
     ${S.drawIn ? `<div class="card" style="border-color:var(--warn)"><div style="margin-bottom:10px">Ton adversaire propose la nulle.</div><div class="row"><button class="btn sm primary" id="drAcc">Accepter</button><button class="btn sm" id="drDec">Refuser</button></div></div>` : ''}
-    <div class="row acts"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="drawBtn" ${(g.plies < 2 || S.drawOut) ? 'disabled style="opacity:.5"' : ''}>${S.drawOut ? 'Nulle proposée…' : '½ Proposer nulle'}</button><button class="btn danger" id="resBtn">${g.plies < 2 ? 'Annuler la partie' : 'Abandonner'}</button></div>
+    <div class="row acts"><button class="btn" id="flipBtn">⇅ Retourner</button><button class="btn" id="drawBtn" ${(g.plies < 2 || S.drawOut) ? 'disabled style="opacity:.5"' : ''}>${S.drawOut ? 'Nulle proposée…' : '½ Proposer nulle'}</button><button class="btn danger" id="resBtn">${g.plies < 2 ? 'Annuler la partie' : 'Abandonner'}</button><button class="btn" id="rxTog">${S.hideRx ? '🙈 Emojis : masqués' : '🙂 Emojis : visibles'}</button></div>
     <div class="card" style="max-height:150px;overflow:auto" id="movesCard"><h3>Coups</h3>${sans.length ? `<div class="moves">${rows}</div>` : '<div class="muted small">Aucun coup joué.</div>'}</div>
     <div style="margin-top:14px">${chatBox('p', 'Discussion avec ton adversaire', true)}</div></div>`;
   const mc = $('movesCard'); if (mc) mc.scrollTop = mc.scrollHeight;
   $('flipBtn').onclick = () => { S.flip = !S.flip; renderBoard(); renderBars(); };
   $('drawBtn').onclick = () => send({ t: 'draw_offer' });
+  $('rxTog').onclick = () => { S.hideRx = !S.hideRx; try { localStorage.setItem('sc_hiderx', S.hideRx ? '1' : '0'); } catch (e) { /* ok */ } $('rxTog').textContent = S.hideRx ? '🙈 Emojis : masqués' : '🙂 Emojis : visibles'; };
   if ($('drAcc')) { $('drAcc').onclick = () => send({ t: 'draw_accept' }); $('drDec').onclick = () => send({ t: 'draw_decline' }); }
   $('resBtn').onclick = () => { if (Date.now() - resignArmed < 3000) { send({ t: 'resign' }); resignArmed = 0; } else { resignArmed = Date.now(); $('resBtn').textContent = 'Confirmer ?'; setTimeout(() => { if ($('resBtn') && Date.now() - resignArmed >= 2900) $('resBtn').textContent = g.plies < 2 ? 'Annuler la partie' : 'Abandonner'; }, 3000); } };
 }
