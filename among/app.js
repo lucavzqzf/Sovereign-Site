@@ -65,7 +65,7 @@
     const n = j * M.w + i;
     return ((maskBytes[n >> 3] >> (7 - (n & 7))) & 1) === 1;
   }
-  const me = { x: 500, y: 165, c: null, f: 1 };   // position = centre du personnage, c = couleur choisie
+  const me = { x: 500, y: 165, c: null, f: 1, mv: false };   // position = centre du personnage, c = couleur choisie
   const COLORS = ['#d92b2b', '#2b45d9', '#1f9d3a', '#f06ab8', '#f08a1c', '#f2e04a', '#3a4350', '#e6ecf5', '#7a3fc4', '#35e0d0'];
   const COMPUTER = { x: 850, y: 150 }, REACH = 130;   // ordinateur pour choisir sa couleur
   const nearComputer = () => Math.hypot(me.x - COMPUTER.x, me.y - COMPUTER.y) <= REACH;
@@ -271,13 +271,14 @@
 
   function step(dt) {
     const k = 1 - Math.exp(-dt / 0.12); // lissage des autres joueurs (indépendant de la fréquence d'images)
-    others.forEach(o => { if (Math.abs(o.tx - o.x) > 1.5) o.f = o.tx > o.x ? 1 : -1; o.x += (o.tx - o.x) * k; o.y += (o.ty - o.y) * k; });
+    others.forEach(o => { o.mv = Math.hypot(o.tx - o.x, o.ty - o.y) > 1.2; if (Math.abs(o.tx - o.x) > 1.5) o.f = o.tx > o.x ? 1 : -1; o.x += (o.tx - o.x) * k; o.y += (o.ty - o.y) * k; });
     if (screen !== 'room') return;
     let dx = 0, dy = 0;
     if (keys.KeyA || keys.ArrowLeft) dx -= 1;
     if (keys.KeyD || keys.ArrowRight) dx += 1;
     if (keys.KeyW || keys.ArrowUp) dy -= 1;
     if (keys.KeyS || keys.ArrowDown) dy += 1;
+    me.mv = !!(dx || dy);
     if (dx) me.f = dx > 0 ? 1 : -1;
     if (dx && dy) { dx *= 0.7071; dy *= 0.7071; }
     if (panel) { dx = 0; dy = 0; if (!nearComputer()) closePanel(); }
@@ -307,13 +308,20 @@
     c.putImageData(id, 0, 0);
     return (tints[key] = cv);
   }
-  function drawPlayer(ctx, x, y, name, ci, nameColor, face) {
-    const feet = y + SIZE / 2, w = CH * charImg.naturalWidth / (charImg.naturalHeight || 1);
+  function drawPlayer(ctx, x, y, name, ci, nameColor, face, moving) {
+    const feet = y + SIZE / 2, sc = CH / (charImg.naturalHeight || 1), w = charImg.naturalWidth * sc;
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x, feet - 2, w / 2.4, 5, 0, 0, 6.2832); ctx.fill();
     const t = tinted(ci);
     if (t) {
+      // marche : le corps monte et descend un peu, les deux jambes se lèvent à tour de rôle
+      const ph = performance.now() / 85, sn = moving ? Math.sin(ph) : 0, bob = moving ? Math.abs(sn) * 1.5 : 0;
+      const sw = t.width, sh = t.height, cut = Math.round(sh * 0.86), mid = Math.round(sw * 0.53), top = feet - CH - bob;
       ctx.save(); ctx.translate(x, 0); if (face < 0) ctx.scale(-1, 1);
-      ctx.drawImage(t, -w / 2, feet - CH, w, CH); ctx.restore();
+      ctx.drawImage(t, 0, 0, sw, cut, -w / 2, top, w, cut * sc);                       // haut du corps
+      const leg = (sx, swid, k) => ctx.drawImage(t, sx, cut - 2, swid, sh - cut + 2,    // une jambe
+        -w / 2 + sx * sc + k * 1.2, top + (cut - 2) * sc - Math.max(0, k) * 2.5 + bob, swid * sc, (sh - cut + 2) * sc);
+      leg(0, mid, sn); leg(mid, sw - mid, -sn);
+      ctx.restore();
     } else { ctx.fillStyle = '#9aa0ae'; ctx.fillRect(x - SIZE / 2, y - SIZE / 2, SIZE, SIZE); }
     ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(name, x, feet - CH - 4);
@@ -326,8 +334,8 @@
     else { ctx.fillStyle = '#2b2f3a'; ctx.fillRect(0, 0, W, H); }
     if (screen !== 'room') return;
     const iAmImp = role === 'impostor';
-    others.forEach((o, name) => drawPlayer(ctx, o.x, o.y, name, o.c, iAmImp && peek() && mates.includes(name) ? '#ff6b6b' : '#fff', o.f));
-    drawPlayer(ctx, me.x, me.y, pseudo, me.c, iAmImp && peek() ? '#ff6b6b' : '#fff', me.f);
+    others.forEach((o, name) => drawPlayer(ctx, o.x, o.y, name, o.c, iAmImp && peek() && mates.includes(name) ? '#ff6b6b' : '#fff', o.f, o.mv));
+    drawPlayer(ctx, me.x, me.y, pseudo, me.c, iAmImp && peek() ? '#ff6b6b' : '#fff', me.f, me.mv);
     if (nearComputer() && !panel) {
       const txt = 'Appuie sur E : ordinateur (choisir ma couleur)'; ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'center'; ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText(txt, W / 2, H - 20); ctx.fillStyle = '#ffe36b'; ctx.fillText(txt, W / 2, H - 20);
@@ -357,6 +365,22 @@
       step(dt); draw(ctx, s.pseudo); requestAnimationFrame(loop);
     })();
   }
+
+  // ---------- Mise à jour automatique : si une nouvelle version du jeu est publiée, la page se recharge ----------
+  const myScript = document.querySelector('script[src^="app.js"]'), myVer = myScript ? myScript.getAttribute('src') : '';
+  let updBanner = null;
+  setInterval(async () => {
+    try {
+      const t = await fetch('index.html?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
+      const m = /app\.js\?v=\d+/.exec(t);
+      if (!m || m[0] === myVer) return;
+      if (screen === 'menu') { location.reload(); return; }
+      if (!updBanner) {
+        updBanner = el('div', 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:90;padding:6px 12px;border-radius:7px;background:rgba(40,90,40,.92);color:#fff;font:13px system-ui', 'Nouvelle version disponible : elle se chargera quand tu reviendras au menu.');
+        document.body.appendChild(updBanner);
+      }
+    } catch (e) {}
+  }, 60000);
 
   const s = loadSession();
   if (s) start(s);
