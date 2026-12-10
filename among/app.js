@@ -65,7 +65,7 @@
     const n = j * M.w + i;
     return ((maskBytes[n >> 3] >> (7 - (n & 7))) & 1) === 1;
   }
-  const me = { x: 500, y: 165, c: null };   // position = centre du personnage, c = couleur choisie
+  const me = { x: 500, y: 165, c: null, f: 1 };   // position = centre du personnage, c = couleur choisie
   const COLORS = ['#d92b2b', '#2b45d9', '#1f9d3a', '#f06ab8', '#f08a1c', '#f2e04a', '#3a4350', '#e6ecf5', '#7a3fc4', '#35e0d0'];
   const COMPUTER = { x: 850, y: 150 }, REACH = 130;   // ordinateur pour choisir sa couleur
   const nearComputer = () => Math.hypot(me.x - COMPUTER.x, me.y - COMPUTER.y) <= REACH;
@@ -271,13 +271,14 @@
 
   function step(dt) {
     const k = 1 - Math.exp(-dt / 0.12); // lissage des autres joueurs (indépendant de la fréquence d'images)
-    others.forEach(o => { o.x += (o.tx - o.x) * k; o.y += (o.ty - o.y) * k; });
+    others.forEach(o => { if (Math.abs(o.tx - o.x) > 1.5) o.f = o.tx > o.x ? 1 : -1; o.x += (o.tx - o.x) * k; o.y += (o.ty - o.y) * k; });
     if (screen !== 'room') return;
     let dx = 0, dy = 0;
     if (keys.KeyA || keys.ArrowLeft) dx -= 1;
     if (keys.KeyD || keys.ArrowRight) dx += 1;
     if (keys.KeyW || keys.ArrowUp) dy -= 1;
     if (keys.KeyS || keys.ArrowDown) dy += 1;
+    if (dx) me.f = dx > 0 ? 1 : -1;
     if (dx && dy) { dx *= 0.7071; dy *= 0.7071; }
     if (panel) { dx = 0; dy = 0; if (!nearComputer()) closePanel(); }
     const nx = me.x + dx * SPEED * dt, ny = me.y + dy * SPEED * dt;
@@ -285,13 +286,38 @@
     if (walkable(me.x, ny)) me.y = ny;
   }
 
-  function drawPlayer(ctx, x, y, name, fill, nameColor) {
-    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x, y + SIZE / 2 - 2, SIZE / 2, 6, 0, 0, 6.2832); ctx.fill();
-    ctx.fillStyle = fill; ctx.fillRect(x - SIZE / 2, y - SIZE / 2, SIZE, SIZE);
-    ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeRect(x - SIZE / 2, y - SIZE / 2, SIZE, SIZE);
+  // ---------- Personnage : une image de base recolorée en 10 couleurs ----------
+  const CH = 44;                                  // hauteur du personnage à l'écran (pixels)
+  const charImg = new Image(); charImg.src = 'personnage.png?v=1';
+  const tints = {};
+  function tinted(ci) {
+    const key = Number.isInteger(ci) ? ci : -1;
+    if (tints[key]) return tints[key];
+    if (!charImg.complete || !charImg.naturalWidth) return null;
+    const cv = document.createElement('canvas'); cv.width = charImg.naturalWidth; cv.height = charImg.naturalHeight;
+    const c = cv.getContext('2d'); c.drawImage(charImg, 0, 0);
+    const hex = key >= 0 ? COLORS[key] : '#9aa0ae';
+    const cr = parseInt(hex.slice(1, 3), 16) / 255, cg = parseInt(hex.slice(3, 5), 16) / 255, cb = parseInt(hex.slice(5, 7), 16) / 255;
+    const id = c.getImageData(0, 0, cv.width, cv.height), d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 254) { d[i + 3] = 255; continue; }        // reflets du casque : on ne les colore pas
+      const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+      if (mx && (mx - mn) / mx < 0.3) { d[i] *= cr; d[i + 1] *= cg; d[i + 2] *= cb; }   // pixels blancs/gris = le corps
+    }
+    c.putImageData(id, 0, 0);
+    return (tints[key] = cv);
+  }
+  function drawPlayer(ctx, x, y, name, ci, nameColor, face) {
+    const feet = y + SIZE / 2, w = CH * charImg.naturalWidth / (charImg.naturalHeight || 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x, feet - 2, w / 2.4, 5, 0, 0, 6.2832); ctx.fill();
+    const t = tinted(ci);
+    if (t) {
+      ctx.save(); ctx.translate(x, 0); if (face < 0) ctx.scale(-1, 1);
+      ctx.drawImage(t, -w / 2, feet - CH, w, CH); ctx.restore();
+    } else { ctx.fillStyle = '#9aa0ae'; ctx.fillRect(x - SIZE / 2, y - SIZE / 2, SIZE, SIZE); }
     ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(name, x, y - SIZE / 2 - 6);
-    ctx.fillStyle = nameColor || '#fff'; ctx.fillText(name, x, y - SIZE / 2 - 6);
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(name, x, feet - CH - 4);
+    ctx.fillStyle = nameColor || '#fff'; ctx.fillText(name, x, feet - CH - 4);
   }
 
   function draw(ctx, pseudo) {
@@ -300,8 +326,8 @@
     else { ctx.fillStyle = '#2b2f3a'; ctx.fillRect(0, 0, W, H); }
     if (screen !== 'room') return;
     const iAmImp = role === 'impostor';
-    others.forEach((o, name) => drawPlayer(ctx, o.x, o.y, name, COLORS[o.c] || '#9aa0ae', iAmImp && peek() && mates.includes(name) ? '#ff6b6b' : '#fff'));
-    drawPlayer(ctx, me.x, me.y, pseudo, COLORS[me.c] || '#9aa0ae', iAmImp && peek() ? '#ff6b6b' : '#fff');
+    others.forEach((o, name) => drawPlayer(ctx, o.x, o.y, name, o.c, iAmImp && peek() && mates.includes(name) ? '#ff6b6b' : '#fff', o.f));
+    drawPlayer(ctx, me.x, me.y, pseudo, me.c, iAmImp && peek() ? '#ff6b6b' : '#fff', me.f);
     if (nearComputer() && !panel) {
       const txt = 'Appuie sur E : ordinateur (choisir ma couleur)'; ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'center'; ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText(txt, W / 2, H - 20); ctx.fillStyle = '#ffe36b'; ctx.fillText(txt, W / 2, H - 20);
