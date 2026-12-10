@@ -56,13 +56,13 @@
   $('logout').onclick = () => { localStorage.removeItem(KEY); location.reload(); };
 
   // ---------- Salle de classe 2D ----------
-  let SIZE = 28, SPEED = 230;
+  let SIZE = 28, SPEED = 230, ZOOM = 1;
   const W = 1000, H = 625, WORLD_W = 1677, WORLD_H = 938;   // vitesse en pixels par seconde
   const bg = new Image(); bg.src = 't%C3%A9l%C3%A9chargement.png?v=1';
   const M = window.LOBBY_MASK, maskBytes = Uint8Array.from(atob(M.data), c => c.charCodeAt(0));
   const MM = window.MAP_MASK, mapCells = new Uint8Array(MM.w * MM.h);
   { let p = 0, on = 0; for (const r of MM.runs.split(',')) { const n = +r; if (on) mapCells.fill(1, p, p + n); p += n; on ^= 1; } }
-  const mapImg = new Image(); mapImg.src = 'carte.png?v=1';
+  const mapImg = new Image(); mapImg.src = 'carte.png?v=2';
   function mapWalkable(x, y) {
     const i = Math.floor(x / MM.cell), j = Math.floor(y / MM.cell);
     if (i < 0 || j < 0 || i >= MM.w || j >= MM.h) return false;
@@ -294,8 +294,26 @@
     if (dx && dy) { dx *= 0.7071; dy *= 0.7071; }
     if (panel) { dx = 0; dy = 0; if (!nearComputer()) closePanel(); }
     const nx = me.x + dx * SPEED * dt, ny = me.y + dy * SPEED * dt;
-    if (walkable(nx, me.y)) me.x = nx;
-    if (walkable(me.x, ny)) me.y = ny;
+    if (walkable(nx, ny)) { me.x = nx; me.y = ny; }              // chemin libre : on avance
+    else {
+      const okx = walkable(nx, me.y), oky = walkable(me.x, ny);
+      if (okx) me.x = nx;                                         // sinon on glisse le long du mur
+      if (oky) me.y = ny;
+      if (!okx && !oky && (dx === 0 || dy === 0) && (dx || dy)) {  // coin : petit coup de pouce sur le côté pour ne pas rester accroché
+        for (const d of [4, 8, 12, 16]) {
+          let done = false;
+          for (const s of [-1, 1]) {
+            const px = dx ? nx : me.x + s * d, py = dx ? me.y + s * d : ny;
+            if (walkable(px, py)) {
+              const k = Math.min(d, SPEED * dt);
+              if (dx) { me.x = nx; me.y += s * k; } else { me.y = ny; me.x += s * k; }
+              done = true; break;
+            }
+          }
+          if (done) break;
+        }
+      }
+    }
   }
 
   // ---------- Personnage : une image de base recolorée en 10 couleurs ----------
@@ -334,20 +352,21 @@
       leg(0, mid, sn); leg(mid, sw - mid, -sn);
       ctx.restore();
     } else { ctx.fillStyle = '#9aa0ae'; ctx.fillRect(x - SIZE / 2, y - SIZE / 2, SIZE, SIZE); }
-    ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(name, x, feet - CH - 4);
+    ctx.font = 'bold ' + (13 / ZOOM).toFixed(1) + 'px system-ui'; ctx.textAlign = 'center';
+    ctx.lineWidth = 3 / ZOOM; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(name, x, feet - CH - 4);
     ctx.fillStyle = nameColor || '#fff'; ctx.fillText(name, x, feet - CH - 4);
   }
 
   function draw(ctx, pseudo) {
     ctx.clearRect(0, 0, W, H);
     const inMap = screen === 'room' && phase === 'playing';
-    CH = inMap ? 34 : 44; SIZE = inMap ? 16 : 28; SPEED = inMap ? 190 : 230;
+    ZOOM = inMap ? 1.6 : 1; CH = inMap ? 40 : 44; SIZE = inMap ? 18 : 28; SPEED = inMap ? 150 : 230;   // sur la carte : vue zoomée, un joueur = environ 1/10 de la hauteur de l'écran, comme dans le vrai jeu
     let camx = 0, camy = 0;
     if (inMap) {                                   // la caméra suit le joueur sur la grande carte
-      camx = Math.min(Math.max(me.x - W / 2, 0), WORLD_W - W); camy = Math.min(Math.max(me.y - H / 2, 0), WORLD_H - H);
+      const vw = W / ZOOM, vh = H / ZOOM;
+      camx = Math.min(Math.max(me.x - vw / 2, 0), WORLD_W - vw); camy = Math.min(Math.max(me.y - vh / 2, 0), WORLD_H - vh);
       ctx.fillStyle = '#15171f'; ctx.fillRect(0, 0, W, H);
-      ctx.save(); ctx.translate(-Math.round(camx), -Math.round(camy));
+      ctx.save(); ctx.scale(ZOOM, ZOOM); ctx.translate(-Math.round(camx), -Math.round(camy));
       if (mapImg.complete && mapImg.naturalWidth) ctx.drawImage(mapImg, 0, 0, WORLD_W, WORLD_H);
     } else if (bg.complete && bg.naturalWidth) ctx.drawImage(bg, 0, 0, W, H);
     else { ctx.fillStyle = '#2b2f3a'; ctx.fillRect(0, 0, W, H); }
