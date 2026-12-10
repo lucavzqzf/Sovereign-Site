@@ -18,7 +18,7 @@ const S = {
   flip: false, tab: 'play', queue: null, incoming: [], outgoing: null, online: null,
   lb: null, hist: null, games: null, chatP: [], chatS: [], draft: { p: '', s: '' }, histWho: null, evalOn: true, mode: getMode(), bestOn: lsGet('sc_best') === '1', engArrow: null, rev: null, botElo: Number(lsGet('sc_botelo')) || 1400, botFree: lsGet('sc_botfree') === '1', playSec: ['online', 'bot', 'train'].includes(lsGet('sc_playsec')) ? lsGet('sc_playsec') : 'online', botCol: lsGet('sc_botcol') || 'r', pre: null, marks: { sq: {}, ar: [] }, mk: null, pendingMove: false, retry: 0, sound: true, drawIn: false, drawOut: false, connected: false,
 };
-S.tour = null; S.tours = null; S.tourName = ''; S.tokens = null; S.bets = null; S.myBet = null; S.betAmt = 10;
+S.tour = null; S.tours = null; S.tourName = ''; S.tokens = null; S.bets = null; S.myBet = null; S.betAmt = 10; S.myVote = null; S.voteUntil = 0;
 S.hideRx = (() => { try { return localStorage.getItem('sc_hiderx') === '1'; } catch (e) { return false; } })();
 S.trEval = lsGet('sc_treval') === '1'; S.trBest = lsGet('sc_trbest') === '1';
 try { S.sound = localStorage.getItem('sc_sound') !== '0'; S.evalOn = localStorage.getItem('sc_eval') !== '0'; } catch (e) { /* ok */ }
@@ -175,8 +175,9 @@ function handle(m) {
     case 'react': onReact(m); break;
     case 'tokens': S.tokens = m.tokens; renderChip(); break;
     case 'bets': if (S.game && S.game.id === m.id) { S.bets = m; paintBets(); } break;
-    case 'bet_ok': S.myBet = { side: m.side, amt: m.amt }; S.tokens = m.tokens; renderChip(); paintBets(); toast(`Pari pris : ${m.amt} 🪙 sur ${m.side === 'w' ? 'les Blancs' : 'les Noirs'}`); break;
-    case 'bet_result': S.tokens = m.tokens; S.myBet = null; renderChip(); toast(m.refund ? `Pari remboursé : ${m.back} 🪙` : m.back > 0 ? `🎉 Pari gagné : +${m.back - m.bet} 🪙 (total ${m.tokens})` : `Pari perdu : -${m.bet} 🪙 (il te reste ${m.tokens})`); break;
+    case 'vote_ok': S.myVote = m.side; paintBets(); toast(`Vote pris : ${m.side === 'w' ? 'les Blancs' : 'les Noirs'} (+10 🪙 si tu as raison)`); break;
+    case 'bet_ok': S.myBet = { side: m.side, amt: m.amt }; S.myVote = m.side; S.tokens = m.tokens; renderChip(); paintBets(); toast(`Pari pris : ${m.amt} 🪙 sur ${m.side === 'w' ? 'les Blancs' : 'les Noirs'}`); break;
+    case 'bet_result': { S.tokens = m.tokens; S.myBet = null; S.myVote = null; renderChip(); const gain = m.back - m.bet + m.bonus; toast((m.refund ? (m.bet ? `Pari remboursé : ${m.back} 🪙` : 'Match nul : pas de gain') : m.bet ? (m.back > 0 ? `🎉 Pari gagné : +${gain} 🪙` : `Pari perdu : -${m.bet} 🪙`) : m.bonus ? `🎉 Bien vu ! +${m.bonus} 🪙` : 'Raté, pas de gain') + ` (total ${m.tokens})`); break; }
     case 'champ': S.champ = m.champ || ''; renderBars(); if (!S.game || S.game.over) renderSide(); break;
     case 'spec_move': onMove(m); break;
     case 'spec_over': onOver(m); break;
@@ -202,7 +203,7 @@ function handle(m) {
 
 // ------------------------------------------------------------ partie
 function startGame(m) {
-  S.chess.load(m.fen); S.bets = m.bets || null; S.myBet = null;
+  S.chess.load(m.fen); S.bets = m.bets || null; S.myBet = null; S.myVote = null;
   S.game = { ...m, over: null, sans: m.moves || [], clocksAt: Date.now() };
   S.pre = null; S.marks = { sq: {}, ar: [] }; S.flip = m.color === 'b'; S.sel = null; S.legal = []; S.queue = null; S.outgoing = null; S.incoming = []; S.pendingMove = false;
   S.drawIn = !!m.drawOffer && m.drawOffer !== m.color; S.drawOut = !!m.drawOffer && m.drawOffer === m.color;
@@ -210,12 +211,13 @@ function startGame(m) {
   $('overlay').innerHTML = ''; renderBanner(); renderAll(); sMove();
 }
 function startSpec(m) {
-  S.chess.load(m.fen); S.bets = m.bets || null; S.myBet = m.mybet || null; if (m.tokens != null) S.tokens = m.tokens;
+  S.chess.load(m.fen); S.bets = m.bets || null; S.myBet = m.mybet || null; S.myVote = m.myvote || null; S.voteUntil = Date.now() + 10000; if (m.tokens != null) S.tokens = m.tokens;
   S.game = { ...m, color: 'w', spec: true, over: null, sans: m.moves || [], clocksAt: Date.now() };
   S.chatP = m.chat || []; S.chatS = m.chatS || [];
   S.pre = null; S.marks = { sq: {}, ar: [] }; S.flip = false; S.sel = null; S.legal = []; S.queue = null; S.pendingMove = false; S.drawIn = S.drawOut = false;
   $('overlay').innerHTML = ''; renderAll();
   if (betsOpen(S.game) && !S.myBet) betAsk();
+  voteTick();
 }
 function leaveSpec() {
   send({ t: 'unspectate' }); S.game = null; S.chess = new Chess(); S.chatS = []; S.chatP = []; S.flip = false; $('overlay').innerHTML = ''; renderAll();
@@ -756,12 +758,15 @@ function betHtml() { // pronostic des spectateurs : barre pour tous, bouton de m
   const bar = tot ? `<div class="vbar"><i style="width:${pw}%"></i></div><div class="row" style="justify-content:space-between"><span>⚪ ${pw}%</span><span class="muted small">${tot} vote${tot > 1 ? 's' : ''} · ${b.w.amt + b.b.amt} 🪙</span><span>${100 - pw}% ⚫</span></div>` : '<div class="muted small">Personne n\'a encore voté.</div>';
   let box = '';
   if (g.spec) {
-    const tk = S.tokens == null ? '…' : S.tokens;
-    if (S.myBet) box = `<div class="small" style="margin-top:8px">Ton pari : <b>${S.myBet.amt} 🪙</b> sur ${S.myBet.side === 'w' ? '⚪ ' + esc(g.white.pseudo) : '⚫ ' + esc(g.black.pseudo)}</div>`;
-    else if (betsOpen(g)) box = `<button class="btn sm primary" id="betOpen" style="width:100%;margin-top:8px">🎲 Parier · 🪙 ${tk} jetons</button>`;
-    else box = `<div class="muted small" style="margin-top:8px">Paris fermés (la partie a commencé) · 🪙 ${tk} jetons</div>`;
+    const tk = S.tokens == null ? '…' : S.tokens; const left = Math.max(0, Math.ceil((S.voteUntil - Date.now()) / 1000));
+    const betBtn = betsOpen(g) && !S.myBet ? `<button class="btn sm primary" id="betOpen" style="width:100%;margin-top:8px">🎲 Parier des jetons · 🪙 ${tk}</button>` : '';
+    const nm = (sd) => (sd === 'w' ? '⚪ ' + esc(g.white.pseudo) : '⚫ ' + esc(g.black.pseudo));
+    if (S.myBet) box = `<div class="small" style="margin-top:8px">Ton pari : <b>${S.myBet.amt} 🪙</b> sur ${nm(S.myBet.side)}<div class="muted small">Si tu as raison : ta mise doublée + 10 🪙</div></div>`;
+    else if (S.myVote) box = `<div class="small" style="margin-top:8px">Ton vote : ${nm(S.myVote)}<div class="muted small">+10 🪙 si tu as raison</div></div>${betBtn}`;
+    else if (left > 0 && !g.over) box = `<div class="muted small" style="margin:8px 0 4px">🗳️ Vote gratuit · encore <b>${left} s</b> · +10 🪙 si tu as raison</div><div class="row" style="gap:6px"><button class="btn sm primary" data-vote="w" style="flex:1">${nm('w')}</button><button class="btn sm primary" data-vote="b" style="flex:1">${nm('b')}</button></div>${betBtn}`;
+    else box = `<div class="muted small" style="margin-top:8px">Vote terminé (il dure 10 s) · 🪙 ${tk} jetons</div>${betBtn}`;
   }
-  return `<div class="card" style="padding:10px" id="betBar"><div class="muted small" style="margin-bottom:6px">${g.spec ? '🎲 Qui va gagner ? (vote des spectateurs)' : '🎲 Pronostic des spectateurs'}</div>${bar}${box}</div>`;
+  return `<div class="card" style="padding:10px" id="betBar"><div class="muted small" style="margin-bottom:6px">${g.spec ? '🗳️ Qui va gagner ? (vote des spectateurs)' : '🗳️ Votes des spectateurs'}</div>${bar}${box}</div>`;
 }
 function betAsk(step) { // fenêtre « Voulez-vous parier ? » puis choix de la mise (au maximum tes jetons)
   const g = S.game; const ov = $('overlay');
@@ -769,7 +774,7 @@ function betAsk(step) { // fenêtre « Voulez-vous parier ? » puis choix de la 
   const tk = S.tokens == null ? 0 : S.tokens;
   const close = () => { ov.innerHTML = ''; };
   if (step !== 'form') {
-    ov.innerHTML = `<div class="modal" data-bet="1"><div class="box"><h2>🎲 Voulez-vous parier ?</h2><div class="muted">Tu as 🪙 <b>${tk}</b> jetons. Les paris sont ouverts pendant les premiers coups.</div><div class="row" style="margin-top:20px;justify-content:center"><button class="btn primary" id="baYes">Oui</button><button class="btn" id="baNo">Non</button></div></div></div>`;
+    ov.innerHTML = `<div class="modal" data-bet="1"><div class="box"><h2>🎲 Voulez-vous parier ?</h2><div class="muted">Tu as 🪙 <b>${tk}</b> jetons. Si tu paries, ton vote est automatique. Sinon, tu peux voter gratuitement pendant 10 s.</div><div class="row" style="margin-top:20px;justify-content:center"><button class="btn primary" id="baYes">Oui</button><button class="btn" id="baNo">Non</button></div></div></div>`;
     $('baYes').onclick = () => betAsk('form'); $('baNo').onclick = close; return;
   }
   ov.innerHTML = `<div class="modal" data-bet="1"><div class="box"><h2>🎲 Ton pari</h2><div class="muted">Tu as 🪙 <b>${tk}</b> jetons : mise ce que tu veux, jusqu'à ${tk}.</div>
@@ -781,7 +786,16 @@ function betAsk(step) { // fenêtre « Voulez-vous parier ? » puis choix de la 
   const go = (side) => { const amt = Math.floor(Number($('baAmt').value)); if (!(amt >= 1)) { toast('Mise invalide.'); return; } if (amt > tk) { toast('Tu n\'as pas assez de jetons.'); return; } send({ t: 'bet', side, amt }); close(); };
   $('baW').onclick = () => go('w'); $('baB').onclick = () => go('b');
 }
-function wireBets() { const o = $('betOpen'); if (o) o.onclick = () => betAsk('form'); }
+let voteTimer = 0;
+function voteTick() { // compte à rebours des 10 s de vote
+  clearInterval(voteTimer);
+  if (!S.game || !S.game.spec || S.myVote || S.myBet) return;
+  voteTimer = setInterval(() => { paintBets(); if (Date.now() >= S.voteUntil || S.myVote || S.myBet || !S.game || !S.game.spec) clearInterval(voteTimer); }, 1000);
+}
+function wireBets() {
+  const o = $('betOpen'); if (o) o.onclick = () => betAsk('form');
+  document.querySelectorAll('[data-vote]').forEach((b) => { b.onclick = () => send({ t: 'vote', side: b.dataset.vote }); });
+}
 function paintBets() { const e = $('betBar'); if (e) { e.outerHTML = betHtml(); wireBets(); } }
 function renderSpecPanel(side) {
   const g = S.game; const sans = g.sans || [];
