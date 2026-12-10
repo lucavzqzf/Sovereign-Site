@@ -188,7 +188,7 @@ function handle(m) {
     case 'challenge_end': S.outgoing = null; if (m.why && m.to) toast(`Défi à ${m.to} : ${m.why}.`); renderSide(); break;
     case 'leaderboard': S.lb = m.rows; if (S.tab === 'rank') renderSide(); break;
     case 'history': S.hist = m.rows; S.histWho = m.pseudo; if (S.tab === 'hist') renderSide(); break;
-    case 'tour_state': { const prev = S.tour; S.tour = m.tour; if (m.tour) { if (!prev || prev.id !== m.tour.id || prev.status !== m.tour.status || prev.round !== m.tour.round) { S.playSec = 'tour'; if (!S.game || S.game.over) S.tab = 'play'; } if (prev && prev.round !== m.tour.round && m.tour.status === 'running') toast('🏆 Ronde ' + m.tour.round + ' : ta partie démarre !'); } else if (m.why) toast('Tournoi ' + m.why); if (!S.game || S.game.over) renderSide(); break; }
+    case 'tour_state': { const prev = S.tour; S.tour = m.tour; if (m.tour) { if (!prev || prev.id !== m.tour.id || prev.status !== m.tour.status || prev.round !== m.tour.round) { S.playSec = 'tour'; if (!S.game || S.game.over) S.tab = 'play'; } if (prev && prev.round !== m.tour.round && m.tour.status === 'running') { const me = S.me ? S.me.pseudo : ''; const last = (m.tour.phases || []).slice(-1)[0]; if (m.tour.fmt === 'rondes') toast('🏆 Ronde ' + m.tour.round + ' : ta partie démarre !'); else if (last && last.matches.some((x) => !x.win && (x.a === me || x.b === me))) toast('🏆 Tour ' + m.tour.round + ' : ta partie démarre !'); } } else if (m.why) toast('Tournoi ' + m.why); if (!S.game || S.game.over) renderSide(); break; }
     case 'tour_list': S.tours = m.rows; if (m.mine) S.tour = m.mine; if (!S.game || S.game.over) renderSide(); break;
     case 'error': toast(m.error); break;
     default: break;
@@ -832,26 +832,44 @@ ${secNow === 'tour' ? tourHtml() : ''}
   if (q('histMe')) q('histMe').onclick = () => { S.hist = null; S.histWho = null; send({ t: 'history' }); renderSide(); };
 }
 // ------------------------------------------------------------ tournois
+const FMTS = { single: ['⚔️', 'Élimination directe', 'Tu perds, tu es éliminé.'], double: ['🔁', 'Deuxième chance', 'Les perdants se rejouent entre eux : si tu les bats tous, tu remontes en finale.'], rondes: ['🔀', 'Rondes', 'Tout le monde joue chaque ronde, on compte les points.'] };
+const fmtName = (f) => (FMTS[f] || FMTS.rondes)[1];
+const fmtBtns = (cur) => `<div class="modes">${Object.keys(FMTS).map((k) => `<button class="mode${k === cur ? ' on' : ''}" data-tfmt="${k}"><span class="mi">${FMTS[k][0]}</span><b>${FMTS[k][1]}</b><span class="muted small">${FMTS[k][2]}</span></button>`).join('')}</div>`;
+function bracketHtml(T, mine) {
+  const card = (m) => {
+    if (m.bye) return `<div class="bm"><div class="bn w">${esc(m.a)}</div><div class="bn muted">repos</div></div>`;
+    const cl = (n) => 'bn' + (m.win ? (m.win === n ? ' w' : ' l') : '') + (n.toLowerCase() === mine ? ' me' : '');
+    return `<div class="bm"><div class="${cl(m.a)}">${esc(m.a)}</div><div class="${cl(m.b)}">${esc(m.b)}</div>${!m.win && m.draws ? '<div class="muted small" style="padding:2px 6px">nulle · on rejoue</div>' : ''}</div>`;
+  };
+  const lab = { W: T.fmt === 'double' ? 'Tableau principal' : 'Matchs', L: '🔁 Deuxième chance', F: '🏆 Finale' };
+  return `<div class="brk">${T.phases.map((ph) => `<div class="bcol"><div class="bh">Tour ${ph.n}</div>${['W', 'L', 'F'].map((br) => { const ms = ph.matches.filter((m) => m.br === br); return ms.length ? `<div class="bl">${br === 'F' && ms[0].f === 2 ? '🏆 Finale (2e manche)' : lab[br]}</div>${ms.map(card).join('')}` : ''; }).join('')}</div>`).join('')}</div>`;
+}
 const tourRes = (r) => (r === '1-0' ? '1 – 0' : r === '0-1' ? '0 – 1' : r === '1/2-1/2' ? '½ – ½' : r === '0-0' ? 'annulée' : '…');
 function tourHtml() {
   const T = S.tour; const mine = S.me ? S.me.pseudo.toLowerCase() : '';
   if (!T) {
     const list = S.tours === null ? '<div class="spin"></div>' : S.tours.length === 0 ? '<div class="muted small">Aucun tournoi ouvert pour le moment. Crée le premier !</div>'
-      : S.tours.map((r) => `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span><b>${esc(r.name)}</b><div class="muted small">${esc(r.modeLabel)} · par ${esc(r.host)} · ${r.n} inscrit${r.n > 1 ? 's' : ''}${r.status === 'running' ? ' · en cours' : ''}</div></span>${r.status === 'open' ? `<button class="btn sm primary" data-tjoin="${r.id}" ${S.connected ? '' : 'disabled'}>Rejoindre</button>` : ''}</div>`).join('');
+      : S.tours.map((r) => `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span><b>${esc(r.name)}</b><div class="muted small">${esc(r.modeLabel)} · ${esc(fmtName(r.fmt))} · par ${esc(r.host)} · ${r.n} inscrit${r.n > 1 ? 's' : ''}${r.status === 'running' ? ' · en cours' : ''}</div></span>${r.status === 'open' ? `<button class="btn sm primary" data-tjoin="${r.id}" ${S.connected ? '' : 'disabled'}>Rejoindre</button>` : ''}</div>`).join('');
     return `<div class="card"><h3>🏆 Tournois ouverts</h3>${S.champ ? `<div class="muted small" style="margin-bottom:8px">👑 Champion actuel : <b>${esc(S.champ)}</b></div>` : ''}${list}<button class="btn sm" id="tRefresh" style="margin-top:4px">↻ Actualiser</button></div>
       <div class="card"><h3>Créer un tournoi</h3><input class="inp" id="tName" maxlength="30" placeholder="Nom du tournoi" style="margin-bottom:10px">${modeBtns(S.mode)}
-      <div class="muted small" style="margin:8px 0">Les inscrits sont tirés au sort à chaque ronde. Les parties de tournoi ne changent pas ton Elo. Tu lances le tournoi quand tu veux.</div>
+      <div style="margin:10px 0 4px"><b>Type de tournoi</b></div>${fmtBtns(S.tourFmt || 'single')}<div class="muted small" style="margin:8px 0">Les inscrits sont tirés au sort. Les parties de tournoi ne changent pas ton Elo. En cas de nulle, le match est rejoué. Tu lances le tournoi quand tu veux.</div>
       <button class="btn primary" style="width:100%" id="tCreate" ${S.connected ? '' : 'disabled'}>Créer le tournoi</button></div>`;
   }
   const host = T.hostKey === mine;
   const rank = `<table><tr><th>#</th><th>Joueur</th><th class="n">Pts</th></tr>${T.players.map((p, i) => `<tr class="${p.pseudo.toLowerCase() === mine ? 'me' : ''}"><td>${i + 1}</td><td>${esc(p.pseudo)} <span class="muted small">${p.elo}</span></td><td class="n"><b>${p.pts}</b></td></tr>`).join('')}</table>`;
   if (T.status === 'open') {
-    return `<div class="card"><h3>🏆 ${esc(T.name)}</h3><div class="muted small" style="margin-bottom:8px">${esc(T.modeLabel)} · organisé par <b>${esc(T.host)}</b></div>
+    return `<div class="card"><h3>🏆 ${esc(T.name)}</h3><div class="muted small" style="margin-bottom:8px">${esc(T.modeLabel)} · ${esc(fmtName(T.fmt))} · organisé par <b>${esc(T.host)}</b></div>
       <div style="margin-bottom:6px"><b>${T.n}</b> inscrit${T.n > 1 ? 's' : ''}</div>${T.players.map((p) => `<div class="row" style="justify-content:space-between;padding:3px 0"><span>${esc(p.pseudo)}${p.pseudo.toLowerCase() === T.hostKey ? ' 👑' : ''}</span><span class="muted small">${p.elo} Elo</span></div>`).join('')}
       ${host ? `<button class="btn primary" style="width:100%;margin-top:12px" id="tStart" ${T.n < 2 ? 'disabled' : ''}>▶ Lancer le tournoi${T.n < 2 ? ' (2 joueurs minimum)' : ''}</button><button class="btn danger" style="width:100%;margin-top:8px" id="tLeave">Annuler le tournoi</button>`
         : `<div class="muted small" style="margin-top:10px">En attente du lancement par ${esc(T.host)}…</div><button class="btn danger" style="width:100%;margin-top:8px" id="tLeave">Quitter le tournoi</button>`}</div>`;
   }
   const pairs = T.pairings.map((p) => p.bye ? `<div class="row" style="justify-content:space-between;padding:3px 0"><span>${esc(p.w)}</span><span class="muted small">repos · +1</span></div>` : `<div class="row" style="justify-content:space-between;padding:3px 0"><span>${esc(p.w)} <span class="muted small">vs</span> ${esc(p.b)}</span><b>${tourRes(p.result)}</b></div>`).join('');
+  const stTxt = { W: 'en jeu', L: 'deuxième chance', out: 'éliminé', champ: '🥇 vainqueur' };
+  const stList = `<table><tr><th>Joueur</th><th>État</th></tr>${T.players.map((p) => `<tr class="${p.pseudo.toLowerCase() === mine ? 'me' : ''}"><td>${esc(p.pseudo)} <span class="muted small">${p.elo}</span></td><td class="${p.st === 'out' ? 'muted' : ''}">${stTxt[p.st] || ''}</td></tr>`).join('')}</table>`;
+  if (T.fmt !== 'rondes') {
+    const head = T.status === 'running' ? `Tour <b>${T.round}</b> · ${esc(fmtName(T.fmt))} · ${esc(T.modeLabel)}${T.nextIn ? ' · tour suivant dans quelques secondes…' : ''}` : `🥇 <b>${esc(T.winner || '—')}</b> · ${esc(fmtName(T.fmt))}`;
+    return `<div class="card"><h3>🏆 ${esc(T.name)}${T.status === 'done' ? ' · terminé' : ''}</h3><div class="muted small" style="margin-bottom:8px">${head}</div>${bracketHtml(T, mine)}</div><div class="card"><h3>Joueurs</h3>${stList}${T.status === 'done' ? '<button class="btn" style="width:100%;margin-top:10px" id="tClose">Fermer</button>' : ''}</div>`;
+  }
   if (T.status === 'running') {
     return `<div class="card"><h3>🏆 ${esc(T.name)}</h3><div class="muted small" style="margin-bottom:8px">Ronde <b>${T.round}</b> / ${T.rounds} · ${esc(T.modeLabel)}${T.nextIn ? ' · prochaine ronde dans quelques secondes…' : ''}</div>${pairs}</div><div class="card"><h3>Classement</h3>${rank}</div>`;
   }
@@ -861,10 +879,11 @@ function wireTour(side) {
   const q = (id) => $(id);
   if (q('tName')) { q('tName').value = S.tourName || ''; q('tName').oninput = () => { S.tourName = q('tName').value; }; }
   if (q('tRefresh')) q('tRefresh').onclick = () => send({ t: 'tour_list' });
-  if (q('tCreate')) q('tCreate').onclick = () => { send({ t: 'tour_create', name: S.tourName, mode: S.mode }); S.tourName = ''; };
+  if (q('tCreate')) q('tCreate').onclick = () => { send({ t: 'tour_create', name: S.tourName, mode: S.mode, fmt: S.tourFmt || 'single' }); S.tourName = ''; };
   if (q('tStart')) q('tStart').onclick = () => send({ t: 'tour_start', id: S.tour.id });
   if (q('tLeave')) q('tLeave').onclick = () => send({ t: 'tour_leave' });
   if (q('tClose')) q('tClose').onclick = () => { S.tour = null; send({ t: 'tour_list' }); renderSide(); };
+  side.querySelectorAll('[data-tfmt]').forEach((b) => b.onclick = () => { S.tourFmt = b.dataset.tfmt; renderSide(); });
   side.querySelectorAll('[data-tjoin]').forEach((b) => b.onclick = () => send({ t: 'tour_join', id: Number(b.dataset.tjoin) }));
 }
 let resignArmed = 0;
