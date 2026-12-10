@@ -55,14 +55,16 @@
   $('logout').onclick = () => { localStorage.removeItem(KEY); location.reload(); };
 
   // ---------- Salle de classe 2D ----------
-  const W = 800, H = 500, SIZE = 24, SPEED = 3;
-  const room = { x: 40, y: 40, w: 720, h: 420 };
-  const computer = { x: 640, y: 60, w: 90, h: 50 };
-  const desks = [];
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++)
-    desks.push({ x: 120 + c * 130, y: 190 + r * 80, w: 90, h: 36 });
-  const solids = desks.concat([computer]);
-  const me = { x: 400, y: 120 };
+  const W = 1000, H = 625, SIZE = 28, SPEED = 230;   // vitesse en pixels par seconde
+  const bg = new Image(); bg.src = 't%C3%A9l%C3%A9chargement.png?v=1';
+  const M = window.LOBBY_MASK, maskBytes = Uint8Array.from(atob(M.data), c => c.charCodeAt(0));
+  function walkable(x, y) {
+    const i = Math.floor(x / M.cell), j = Math.floor(y / M.cell);
+    if (i < 0 || j < 0 || i >= M.w || j >= M.h) return false;
+    const n = j * M.w + i;
+    return ((maskBytes[n >> 3] >> (7 - (n & 7))) & 1) === 1;
+  }
+  const me = { x: 500, y: 165 };   // position = centre du personnage
 
   // ---------- Réseau (WebSocket) ----------
   const others = new Map();   // pseudo -> {x, y}
@@ -74,7 +76,7 @@
     ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', pseudo: session.pseudo, token: session.token }));
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (m.t === 'auth_ok') { retry = 0; netStatus = 'En ligne'; }
+      if (m.t === 'auth_ok') { retry = 0; netStatus = 'En ligne'; if (Number.isFinite(m.x) && Number.isFinite(m.y)) { me.x = m.x; me.y = m.y; } }
       else if (m.t === 'auth_fail') { localStorage.removeItem(KEY); netStatus = m.error; ws.onclose = null; setTimeout(() => location.reload(), 1500); }
       else if (m.t === 'replaced') { netStatus = 'Ce compte est ouvert ailleurs.'; ws.onclose = null; }
       else if (m.t === 'full') { netStatus = 'Le lobby est plein (10 joueurs).'; ws.onclose = null; }
@@ -102,9 +104,6 @@
   addEventListener('keydown', e => { keys[e.code] = true; if (e.code.startsWith('Arrow')) e.preventDefault(); });
   addEventListener('keyup', e => { keys[e.code] = false; });
 
-  const hit = (x, y, b) => x < b.x + b.w && x + SIZE > b.x && y < b.y + b.h && y + SIZE > b.y;
-  const free = (x, y) => x >= room.x && y >= room.y && x + SIZE <= room.x + room.w && y + SIZE <= room.y + room.h && !solids.some(b => hit(x, y, b));
-
   function step(dt) {
     const k = 1 - Math.exp(-dt / 0.12); // lissage des autres joueurs (indépendant de la fréquence d'images)
     others.forEach(o => { o.x += (o.tx - o.x) * k; o.y += (o.ty - o.y) * k; });
@@ -114,31 +113,29 @@
     if (keys.KeyW || keys.ArrowUp) dy -= 1;
     if (keys.KeyS || keys.ArrowDown) dy += 1;
     if (dx && dy) { dx *= 0.7071; dy *= 0.7071; }
-    if (free(me.x + dx * SPEED, me.y)) me.x += dx * SPEED;
-    if (free(me.x, me.y + dy * SPEED)) me.y += dy * SPEED;
+    const nx = me.x + dx * SPEED * dt, ny = me.y + dy * SPEED * dt;
+    if (walkable(nx, me.y)) me.x = nx;
+    if (walkable(me.x, ny)) me.y = ny;
+  }
+
+  function drawPlayer(ctx, x, y, name, fill) {
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x, y + SIZE / 2 - 2, SIZE / 2, 6, 0, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = fill; ctx.fillRect(x - SIZE / 2, y - SIZE / 2, SIZE, SIZE); // la couleur sera choisie à l'étape 4
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeRect(x - SIZE / 2, y - SIZE / 2, SIZE, SIZE);
+    ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(name, x, y - SIZE / 2 - 6);
+    ctx.fillStyle = '#fff'; ctx.fillText(name, x, y - SIZE / 2 - 6);
   }
 
   function draw(ctx, pseudo) {
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#2b2f3a'; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#c9b99a'; ctx.fillRect(room.x, room.y, room.w, room.h);
-    ctx.strokeStyle = '#6b5d45'; ctx.lineWidth = 6; ctx.strokeRect(room.x, room.y, room.w, room.h);
-    ctx.fillStyle = '#2f5d3a'; ctx.fillRect(160, 46, 300, 24); // tableau
-    ctx.fillStyle = '#8b6b3e';
-    desks.forEach(d => ctx.fillRect(d.x, d.y, d.w, d.h));
-    ctx.fillStyle = '#3a3f4b'; ctx.fillRect(computer.x, computer.y, computer.w, computer.h);
-    ctx.fillStyle = '#5ec8ff'; ctx.fillRect(computer.x + 8, computer.y + 6, computer.w - 16, computer.h - 20);
-    ctx.fillStyle = '#fff'; ctx.font = '12px system-ui'; ctx.textAlign = 'center';
-    ctx.fillText('Ordinateur', computer.x + computer.w / 2, computer.y + computer.h + 14);
-    others.forEach((o, name) => {
-      ctx.fillStyle = '#9aa0ae'; ctx.fillRect(o.x, o.y, SIZE, SIZE);
-      ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeRect(o.x, o.y, SIZE, SIZE);
-      ctx.fillStyle = '#000'; ctx.font = '12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(name, o.x + SIZE / 2, o.y - 6);
-    });
-    ctx.fillStyle = '#e0e0e0'; ctx.fillRect(me.x, me.y, SIZE, SIZE); // couleur choisie à l'étape 4
-    ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeRect(me.x, me.y, SIZE, SIZE);
-    ctx.fillStyle = '#000'; ctx.font = '12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(pseudo, me.x + SIZE / 2, me.y - 6);
-    ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(netStatus + ' · ' + (others.size + 1) + ' joueur(s)', 50, 28);
+    if (bg.complete && bg.naturalWidth) ctx.drawImage(bg, 0, 0, W, H);
+    else { ctx.fillStyle = '#2b2f3a'; ctx.fillRect(0, 0, W, H); }
+    others.forEach((o, name) => drawPlayer(ctx, o.x, o.y, name, '#9aa0ae'));
+    drawPlayer(ctx, me.x, me.y, pseudo, '#e0e0e0');
+    ctx.font = '13px system-ui'; ctx.textAlign = 'left'; ctx.lineWidth = 3;
+    const label = netStatus + ' · ' + (others.size + 1) + ' joueur(s)';
+    ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(label, 20, 22); ctx.fillStyle = '#fff'; ctx.fillText(label, 20, 22);
   }
 
   let running = false;
