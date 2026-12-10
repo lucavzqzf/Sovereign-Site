@@ -5,6 +5,7 @@
   const KEY = 'among_session';
   let registerMode = false;
   const ERR = { bad_login: 'Pseudo ou mot de passe incorrect.', locked: "Trop d'essais. Réessaie dans 5 minutes.", pseudo_taken: 'Ce pseudo est déjà pris.', bad_pseudo: 'Pseudo invalide.' };
+  const el = (tag, css, text) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text !== undefined) e.textContent = text; return e; };
 
   // ---------- Connexion Sovereign (même méthode que les échecs) ----------
   async function rpc(name, body) {
@@ -69,9 +70,15 @@
   const COMPUTER = { x: 850, y: 150 }, REACH = 130;   // ordinateur pour choisir sa couleur
   const nearComputer = () => Math.hypot(me.x - COMPUTER.x, me.y - COMPUTER.y) <= REACH;
 
+  // ---------- État de la partie ----------
+  let screen = 'menu';                       // 'menu' (liste des parties) ou 'room' (dans une partie)
+  let roomName = '', host = '', phase = 'lobby', impostors = 1, roomCount = 1, role = null, mates = [], barMsg = '';
+  const peek = () => !!keys.KeyR;               // le rôle ne s'affiche que quand on maintient R (discret : on est tous côte à côte)
+
   // ---------- Réseau (WebSocket) ----------
-  const others = new Map();   // pseudo -> {x, y}
+  const others = new Map();   // pseudo -> {x, y, tx, ty, c}
   let ws = null, retry = 0, netStatus = '', session = null, lastSent = '';
+  const tx = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
   function connect() {
     if (!CFG.wsUrl || !session) { netStatus = 'Mode solo (pas de serveur)'; return; }
     netStatus = retry ? 'Connexion au serveur… (il se réveille, jusqu\'à 1 min)' : 'Connexion…';
@@ -79,13 +86,19 @@
     ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', pseudo: session.pseudo, token: session.token }));
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (m.t === 'auth_ok') { retry = 0; netStatus = 'En ligne'; if (Number.isFinite(m.x) && Number.isFinite(m.y)) { me.x = m.x; me.y = m.y; } me.c = Number.isInteger(m.color) ? m.color : null; }
+      if (m.t === 'auth_ok') { retry = 0; netStatus = 'En ligne'; toMenu(''); }
+      else if (m.t === 'rooms') renderRooms(m.rooms);
+      else if (m.t === 'joined') enterRoom(m);
+      else if (m.t === 'left') toMenu('');
+      else if (m.t === 'join_fail') setMenuMsg({ started: 'Cette partie a déjà commencé.', full: 'Cette partie est pleine.', gone: 'Cette partie n\'existe plus.', toomany: 'Trop de parties en même temps.' }[m.error] || 'Impossible de rejoindre.');
+      else if (m.t === 'start_fail') { barMsg = 'Il faut au moins ' + m.min + ' joueurs pour lancer.'; renderBar(true); }
+      else if (m.t === 'role') { role = m.role; mates = m.mates || []; barMsg = ''; if (role) showReveal(); renderBar(true); }
       else if (m.t === 'color_ok') { me.c = m.c; panelMsg = ''; closePanel(); }
       else if (m.t === 'color_fail') { panelMsg = m.error === 'taken' ? 'Cette couleur est déjà prise.' : 'Rapproche-toi de l\'ordinateur.'; renderPanel(); }
       else if (m.t === 'auth_fail') { localStorage.removeItem(KEY); netStatus = m.error; ws.onclose = null; setTimeout(() => location.reload(), 1500); }
-      else if (m.t === 'replaced') { netStatus = 'Ce compte est ouvert ailleurs.'; ws.onclose = null; }
-      else if (m.t === 'full') { netStatus = 'Le lobby est plein (10 joueurs).'; ws.onclose = null; }
-      else if (m.t === 'state') {
+      else if (m.t === 'replaced') { netStatus = 'Ce compte est ouvert ailleurs.'; ws.onclose = null; toMenu('Ce compte est ouvert ailleurs.'); }
+      else if (m.t === 'full') { netStatus = 'Le serveur est plein.'; ws.onclose = null; toMenu('Le serveur est plein.'); }
+      else if (m.t === 'state' && screen === 'room') {
         const present = new Set();
         m.players.forEach(p => {
           if (p.p === session.pseudo) return;
@@ -94,21 +107,129 @@
           if (o) { o.tx = p.x; o.ty = p.y; o.c = p.c; } else others.set(p.p, { x: p.x, y: p.y, tx: p.x, ty: p.y, c: p.c });
         });
         [...others.keys()].forEach(k => { if (!present.has(k)) others.delete(k); });
+        host = m.host; phase = m.phase; impostors = m.impostors; roomCount = m.players.length;
+        if (phase === 'lobby' && role) { role = null; mates = []; }
         if (panel) renderPanel();
+        renderBar();
       }
     };
-    ws.onclose = () => { others.clear(); retry++; netStatus = 'Reconnexion…'; setTimeout(connect, Math.min(1000 * retry, 5000)); };
+    ws.onclose = () => { others.clear(); retry++; netStatus = 'Reconnexion…'; toMenu('Connexion perdue, reconnexion…'); setTimeout(connect, Math.min(1000 * retry, 5000)); };
     ws.onerror = () => {};
   }
   setInterval(() => {
-    if (!ws || ws.readyState !== 1) return;
+    if (screen !== 'room' || !ws || ws.readyState !== 1) return;
     const s = Math.round(me.x) + ',' + Math.round(me.y);
     if (s === lastSent) return;
     lastSent = s; ws.send(JSON.stringify({ t: 'move', x: me.x, y: me.y }));
   }, 33);
   const keys = {};
-  addEventListener('keydown', e => { keys[e.code] = true; if (e.code.startsWith('Arrow')) e.preventDefault(); });
+  const typing = e => e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
+  addEventListener('keydown', e => { if (typing(e)) return; keys[e.code] = true; if (e.code.startsWith('Arrow')) e.preventDefault(); });
   addEventListener('keyup', e => { keys[e.code] = false; });
+
+  // ---------- Menu : créer / rejoindre une partie ----------
+  let menu = null, menuList = null, menuMsgEl = null, menuSig = '', lastRooms = [];
+  function buildMenu() {
+    menu = el('div', 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,13,20,.94);z-index:60');
+    const box = el('div', 'width:min(580px,92vw);max-height:88vh;overflow:auto;background:#1b2130;border:2px solid #4a5a80;border-radius:12px;padding:22px;color:#fff;font:15px system-ui;box-sizing:border-box');
+    box.appendChild(el('div', 'font-weight:bold;font-size:22px;margin-bottom:4px', 'Among CFPT'));
+    box.appendChild(el('div', 'color:#9aa6c0;margin-bottom:16px', 'Connecté : ' + session.pseudo));
+    const row = el('div', 'display:flex;gap:8px;margin-bottom:18px');
+    const inp = el('input', 'flex:1;padding:9px 10px;border-radius:7px;border:1px solid #4a5a80;background:#10141f;color:#fff;font:15px system-ui;min-width:0');
+    inp.placeholder = 'Nom de ta partie (facultatif)'; inp.maxLength = 24;
+    const create = () => tx({ t: 'create', name: inp.value });
+    inp.onkeydown = e => { if (e.key === 'Enter') create(); };
+    const btn = el('button', 'padding:9px 14px;border-radius:7px;border:0;background:#3b6bff;color:#fff;font:bold 15px system-ui;cursor:pointer', 'Créer une partie');
+    btn.onclick = create;
+    row.appendChild(inp); row.appendChild(btn); box.appendChild(row);
+    box.appendChild(el('div', 'font-weight:bold;margin-bottom:8px', 'Parties en cours'));
+    menuList = el('div'); box.appendChild(menuList);
+    menuMsgEl = el('div', 'margin-top:12px;color:#ff8c8c;min-height:18px;font-size:14px'); box.appendChild(menuMsgEl);
+    menu.appendChild(box); document.body.appendChild(menu);
+    menuSig = ''; renderRooms(lastRooms);
+  }
+  function setMenuMsg(t) { if (menuMsgEl) menuMsgEl.textContent = t || ''; }
+  function renderRooms(list) {
+    lastRooms = list || [];
+    if (!menu) return;
+    const sig = JSON.stringify(lastRooms);
+    if (sig === menuSig) return;                  // on ne reconstruit que si la liste change (sinon les clics sont perdus)
+    menuSig = sig; menuList.innerHTML = '';
+    if (!lastRooms.length) { menuList.appendChild(el('div', 'color:#9aa6c0', 'Aucune partie pour l\'instant. Crée la première !')); return; }
+    lastRooms.forEach(r => {
+      const row = el('div', 'display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:8px;background:#10141f;border:1px solid #2c3652;border-radius:8px');
+      const info = el('div', 'flex:1;min-width:0');
+      info.appendChild(el('div', 'font-weight:bold;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', r.name));
+      info.appendChild(el('div', 'font-size:13px;color:#9aa6c0', 'Host : ' + r.host + ' · ' + r.count + '/' + r.max + ' joueurs · ' + (r.state === 'lobby' ? 'en attente' : 'en cours')));
+      const ok = r.state === 'lobby' && r.count < r.max;
+      const b = el('button', 'padding:8px 14px;border-radius:7px;border:0;font:bold 14px system-ui;color:#fff;background:' + (ok ? '#1f9d3a;cursor:pointer' : '#444a5a;cursor:not-allowed'), 'Rejoindre');
+      if (ok) b.onclick = () => tx({ t: 'join', id: r.id });
+      row.appendChild(info); row.appendChild(b); menuList.appendChild(row);
+    });
+  }
+  function toMenu(msg) {
+    screen = 'menu'; role = null; mates = []; barMsg = '';
+    closePanel(); destroyBar(); hideReveal();
+    if (!menu && session) buildMenu();
+    setMenuMsg(msg);
+    tx({ t: 'list' });
+  }
+  function enterRoom(m) {
+    screen = 'room'; roomName = m.name; me.x = m.x; me.y = m.y; me.c = null; lastSent = '';
+    others.clear(); role = null; mates = []; barMsg = ''; phase = 'lobby'; impostors = 1; roomCount = 1; host = '';
+    if (menu) { menu.remove(); menu = null; menuList = null; menuMsgEl = null; menuSig = ''; }
+    buildBar(); renderBar(true);
+  }
+
+  // ---------- Barre de la partie (host, imposteurs, lancer, quitter) ----------
+  let bar = null, barSig = '';
+  function buildBar() {
+    destroyBar();
+    bar = el('div', 'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:40;background:rgba(20,26,40,.94);border:2px solid #4a5a80;border-radius:10px;padding:8px 12px;color:#fff;font:14px system-ui;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;max-width:94vw');
+    document.body.appendChild(bar); barSig = '';
+  }
+  function destroyBar() { if (bar) { bar.remove(); bar = null; } }
+  function btn(text, onclick, bgc, enabled) {
+    const b = el('button', 'padding:6px 12px;border-radius:7px;border:0;color:#fff;font:bold 14px system-ui;background:' + (enabled === false ? '#444a5a;cursor:not-allowed' : (bgc || '#3b6bff') + ';cursor:pointer'), text);
+    if (enabled !== false) b.onclick = onclick;
+    return b;
+  }
+  function renderBar(force) {
+    if (!bar || !session) return;
+    const isHost = host === session.pseudo;
+    const sig = [roomName, host, phase, impostors, roomCount, role, isHost, barMsg].join('|');
+    if (!force && sig === barSig) return;
+    barSig = sig; bar.innerHTML = '';
+    bar.appendChild(el('span', 'font-weight:bold', roomName));
+    bar.appendChild(el('span', 'color:#9aa6c0', 'Host : ' + host + ' · ' + roomCount + ' joueur(s)'));
+    if (phase === 'lobby') {
+      if (isHost) {
+        bar.appendChild(btn('−', () => tx({ t: 'impostors', n: Math.max(1, impostors - 1) }), '#555d75', impostors > 1));
+        bar.appendChild(el('span', '', 'Imposteurs : ' + impostors));
+        bar.appendChild(btn('+', () => tx({ t: 'impostors', n: Math.min(3, impostors + 1) }), '#555d75', impostors < 3));
+        bar.appendChild(btn('Lancer la partie', () => { barMsg = ''; tx({ t: 'start' }); }, '#1f9d3a'));
+      } else bar.appendChild(el('span', 'color:#ffe36b', 'Imposteurs : ' + impostors + ' · en attente du host…'));
+    } else {
+      if (isHost) bar.appendChild(btn('Terminer la partie', () => tx({ t: 'end' }), '#c28a1c'));
+      else bar.appendChild(el('span', 'color:#ffe36b', 'Partie en cours'));
+    }
+    bar.appendChild(btn('Quitter', () => tx({ t: 'leave' }), '#a33'));
+    if (barMsg) bar.appendChild(el('span', 'color:#ff8c8c;width:100%;text-align:center', barMsg));
+  }
+
+  // ---------- Révélation du rôle ----------
+  let reveal = null, revealTimer = 0;
+  function hideReveal() { clearTimeout(revealTimer); if (reveal) { reveal.remove(); reveal = null; } }
+  function showReveal() {
+    hideReveal();
+    const imp = role === 'impostor';
+    // petite pastille discrète en haut à droite, quelques secondes seulement
+    reveal = el('div', 'position:fixed;top:10px;right:10px;z-index:80;cursor:pointer;padding:6px 10px;border-radius:7px;font:12px system-ui;color:#fff;background:' + (imp ? 'rgba(110,20,20,.85)' : 'rgba(25,45,100,.85)'));
+    reveal.textContent = 'Rôle : ' + (imp ? 'imposteur' : 'équipier') + (imp && mates.length > 1 ? ' (avec ' + mates.filter(n => n !== session.pseudo).join(', ') + ')' : '') + ' — maintiens R pour revoir';
+    reveal.onclick = hideReveal;
+    document.body.appendChild(reveal);
+    revealTimer = setTimeout(hideReveal, 4000);
+  }
 
   // ---------- Ordinateur : choix de la couleur ----------
   let panel = null, panelMsg = '';
@@ -129,7 +250,7 @@
       const b = document.createElement('button'); const mine = me.c === i, used = taken.has(i);
       b.style.cssText = 'width:48px;height:48px;border-radius:8px;cursor:' + (used ? 'not-allowed' : 'pointer') + ';background:' + col + ';border:3px solid ' + (mine ? '#fff' : '#000') + ';opacity:' + (used ? 0.25 : 1);
       b.title = used ? 'Déjà prise' : (mine ? 'Ta couleur' : 'Choisir');
-      if (!used) b.onclick = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'color', c: i })); };
+      if (!used) b.onclick = () => tx({ t: 'color', c: i });
       grid.appendChild(b);
     });
     box.appendChild(grid);
@@ -143,13 +264,15 @@
     document.body.appendChild(panel); panelMsg = ''; renderPanel(true);
   }
   addEventListener('keydown', e => {
-    if (e.code === 'Escape') closePanel();
-    else if (e.code === 'KeyE' && !e.repeat && session && nearComputer()) { panel ? closePanel() : openPanel(); }
+    if (typing(e)) return;
+    if (e.code === 'Escape') { closePanel(); hideReveal(); }
+    else if (e.code === 'KeyE' && !e.repeat && session && screen === 'room' && nearComputer()) { panel ? closePanel() : openPanel(); }
   });
 
   function step(dt) {
     const k = 1 - Math.exp(-dt / 0.12); // lissage des autres joueurs (indépendant de la fréquence d'images)
     others.forEach(o => { o.x += (o.tx - o.x) * k; o.y += (o.ty - o.y) * k; });
+    if (screen !== 'room') return;
     let dx = 0, dy = 0;
     if (keys.KeyA || keys.ArrowLeft) dx -= 1;
     if (keys.KeyD || keys.ArrowRight) dx += 1;
@@ -162,24 +285,31 @@
     if (walkable(me.x, ny)) me.y = ny;
   }
 
-  function drawPlayer(ctx, x, y, name, fill) {
+  function drawPlayer(ctx, x, y, name, fill, nameColor) {
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x, y + SIZE / 2 - 2, SIZE / 2, 6, 0, 0, 6.2832); ctx.fill();
     ctx.fillStyle = fill; ctx.fillRect(x - SIZE / 2, y - SIZE / 2, SIZE, SIZE);
     ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeRect(x - SIZE / 2, y - SIZE / 2, SIZE, SIZE);
     ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(name, x, y - SIZE / 2 - 6);
-    ctx.fillStyle = '#fff'; ctx.fillText(name, x, y - SIZE / 2 - 6);
+    ctx.fillStyle = nameColor || '#fff'; ctx.fillText(name, x, y - SIZE / 2 - 6);
   }
 
   function draw(ctx, pseudo) {
     ctx.clearRect(0, 0, W, H);
     if (bg.complete && bg.naturalWidth) ctx.drawImage(bg, 0, 0, W, H);
     else { ctx.fillStyle = '#2b2f3a'; ctx.fillRect(0, 0, W, H); }
-    others.forEach((o, name) => drawPlayer(ctx, o.x, o.y, name, COLORS[o.c] || '#9aa0ae'));
-    drawPlayer(ctx, me.x, me.y, pseudo, COLORS[me.c] || '#9aa0ae');
+    if (screen !== 'room') return;
+    const iAmImp = role === 'impostor';
+    others.forEach((o, name) => drawPlayer(ctx, o.x, o.y, name, COLORS[o.c] || '#9aa0ae', iAmImp && peek() && mates.includes(name) ? '#ff6b6b' : '#fff'));
+    drawPlayer(ctx, me.x, me.y, pseudo, COLORS[me.c] || '#9aa0ae', iAmImp && peek() ? '#ff6b6b' : '#fff');
     if (nearComputer() && !panel) {
       const txt = 'Appuie sur E : ordinateur (choisir ma couleur)'; ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'center'; ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText(txt, W / 2, H - 20); ctx.fillStyle = '#ffe36b'; ctx.fillText(txt, W / 2, H - 20);
+    }
+    if (role && peek()) {
+      const rt = 'Rôle : ' + (iAmImp ? 'imposteur' : 'équipier');
+      ctx.font = '12px system-ui'; ctx.textAlign = 'right'; ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText(rt, W - 14, 18); ctx.fillStyle = iAmImp ? '#ff8a8a' : '#9db9ff'; ctx.fillText(rt, W - 14, 18);
     }
     ctx.font = '13px system-ui'; ctx.textAlign = 'left'; ctx.lineWidth = 3;
     const label = netStatus + ' · ' + (others.size + 1) + ' joueur(s)';
@@ -191,6 +321,7 @@
     $('login').hidden = true; $('game').hidden = false;
     $('who').textContent = 'Connecté : ' + s.pseudo;
     session = s; connect();
+    if (!menu) buildMenu();
     if (running) return; running = true;
     const ctx = $('cv').getContext('2d');
     let last = performance.now();
