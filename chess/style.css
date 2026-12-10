@@ -198,3 +198,5 @@ a.who{color:var(--text);cursor:pointer;text-decoration:none}a.who:hover{color:va
 .promor{display:flex;gap:8px}
 .promo button{width:78px;height:92px;flex-direction:column;gap:4px;border-radius:8px}
 .promo button .pc{width:60px;height:60px}
+.vbar{height:10px;border-radius:6px;background:#15151c;border:1px solid rgba(255,255,255,.2);overflow:hidden;margin-bottom:4px}
+.vbar i{display:block;height:100%;background:#eee}
